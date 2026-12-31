@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { CookiesProvider, useCookies } from 'react-cookie';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { MatchResponse } from '../abstractions/messages';
 import { CookieState } from '../abstractions/states';
+import { apiUrl } from '../utils/basePath';
 
 export default function NewMatchPage() {
   const [cookie, setCookie] = useCookies(['shengji'])
@@ -28,7 +29,7 @@ export default function NewMatchPage() {
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setCookie('shengji', cookieState, { path: '/'});
-    const response = await (await fetch(`${process.env.REACT_APP_API_URL || ''}/match`, {
+    const response = await (await fetch(apiUrl('/match'), {
       method: 'POST',
       headers: new Headers({ 'Content-type': 'application/json' }),
       body: JSON.stringify(cookieState)
@@ -37,9 +38,12 @@ export default function NewMatchPage() {
   }
 
   return (
-    <div className="container">
+    <div className="sj-page">
       <CookiesProvider>
-        <h1>Create a new match</h1>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+          <h1 style={{ margin: 0 }}>Create a new match</h1>
+          <Link to="/">Home</Link>
+        </div>
         <form onSubmit={handleSubmit}>
           <label htmlFor="name">Player name</label>
           <input

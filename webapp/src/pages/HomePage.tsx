@@ -1,16 +1,32 @@
+import { Link } from "react-router-dom";
+import { getBasePath } from "../utils/basePath";
+
 export default function HomePage() {
+  const base = getBasePath();
   return (
-    <div className="container">
-      <div className="grid">
+    <div className="sj-page">
+      <div className="sj-hero">
         <img
-          src="./favicon.png"
-          alt={`${process.env.REACT_APP_VERSION}`}
-          style={{ margin: "auto", height:500, width:500 }}/>
+          src={`${base}/favicon.png`}
+          alt={`SmoothJazz ${process.env.REACT_APP_VERSION || ""}`}
+        />
+        <h1 style={{ margin: 0 }}>升级 · SmoothJazz</h1>
+        <p style={{ margin: 0, opacity: 0.8 }}>
+          Play Sheng Ji (Tractor) with friends or AaronAI on mobile &amp; desktop.
+        </p>
       </div>
-      <div className="grid">
-        <a role="button" href="newMatch">New Match</a>
-        <a role="button" href="joinMatch">Join Match</a>
-        <a role="button" href="https://en.wikipedia.org/wiki/Sheng_ji">Rules</a>
+      <div className="sj-btn-grid">
+        <Link role="button" to="/newMatch">New Match</Link>
+        <Link role="button" to="/joinMatch">Join Match</Link>
+        <a
+          role="button"
+          className="secondary"
+          href="https://en.wikipedia.org/wiki/Sheng_ji"
+          target="_blank"
+          rel="noreferrer"
+        >
+          Rules
+        </a>
       </div>
     </div>
   );

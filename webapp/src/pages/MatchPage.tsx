@@ -1,24 +1,41 @@
-import { AnimatePresence, motion } from "framer-motion";
-import { useEffect, useMemo, useState } from "react";
+import { AnimatePresence } from "framer-motion";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { Manager, Socket } from "socket.io-client";
 import { Card, IControl } from "../abstractions";
-import { Size, Vector, Zone } from "../abstractions/bounds";
 import { GamePhase, MatchPhase, Suit } from "../abstractions/enums";
 import { CardsEvent, JoinEvent, MatchResponse, PlayerEvent, seatOf } from "../abstractions/messages";
 import { BoardState, CardState, ErrorState, PlayerState, TrumpState } from "../abstractions/states";
 import {
   CardsUpdate, EndUpdate, ErrorUpdate, MatchUpdate, PlayerUpdate, StartUpdate, TeamUpdate
 } from "../abstractions/updates";
-import { CenterZone, ControlZone, Error, KittyZone, LogsZone, PlayerZone, TrumpZone } from "../components";
-import { CARD_SIZE, Styles } from "../Constants";
+import { Error, ResponsiveHand } from "../components";
+import { STATUS_CODES } from "../Constants";
+import { perfMonitor } from "../utils/perf";
+import { getBasePath, socketConfig } from "../utils/basePath";
 
-function partition<T>(a: T[], cond: (e: T) => boolean) : [T[], T[]] {
+function partition<T>(a: T[], cond: (e: T) => boolean): [T[], T[]] {
   return a.reduce(([t, f], e) => cond(e) ? [[...t, e], f] : [t, [...f, e]], [[], []] as [T[], T[]]);
 }
 
+const SUIT_SYMBOL: Record<string, string> = {
+  S: "♠",
+  H: "♥",
+  C: "♣",
+  D: "♦",
+  J: "🃏",
+  U: "?",
+};
+
+function rankLabel(rank: number): string {
+  if (rank === 1 || rank === 14) return "A";
+  if (rank === 11) return "J";
+  if (rank === 12) return "Q";
+  if (rank === 13) return "K";
+  return String(rank);
+}
+
 export default function MatchPage() {
-  // React states
   const navigate = useNavigate();
   const { id } = useParams();
   const matchId = Number(id);
@@ -32,11 +49,13 @@ export default function MatchPage() {
       navigate(`/joinMatch?match_id=${matchId}`);
   }, [name, navigate, matchId, state]);
 
-  // UI states
-  const [zone, setZone] = useState(new Zone(
-    Vector.Origin, new Size(window.innerWidth, window.innerHeight)
-  ));
-  const deck = zone.midSet(CARD_SIZE);
+  // Viewport tracking
+  const [viewportWidth, setViewportWidth] = useState(window.innerWidth);
+  useEffect(() => {
+    const resize = () => setViewportWidth(window.innerWidth);
+    window.addEventListener("resize", resize);
+    return () => window.removeEventListener("resize", resize);
+  }, []);
 
   // Game states
   const [error, setError] = useState(new ErrorState());
@@ -45,38 +64,48 @@ export default function MatchPage() {
   const [logs, setLogs] = useState([] as string[]);
   const [players, setPlayers] = useState(match?.players);
   const [socket, setSocket] = useState<Socket>();
+  const [showKittyModal, setShowKittyModal] = useState(false);
+  const [showLogsModal, setShowLogsModal] = useState(false);
+  const [copiedInvite, setCopiedInvite] = useState(false);
+  const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
 
-  // Establish window size
+  // Countdown tick for turn action timer
   useEffect(() => {
-    const resize = () =>
-      setZone(new Zone(Vector.Origin, new Size(window.innerWidth, window.innerHeight)));
-    window.addEventListener("resize", resize);
-    return () => window.removeEventListener("resize", resize);
-  }, []);
+    if (!board.turnDeadline || board.match !== MatchPhase.Started) {
+      setSecondsLeft(null);
+      return;
+    }
+    const updateTick = () => {
+      const rem = Math.max(0, Math.ceil((board.turnDeadline! * 1000 - Date.now()) / 1000));
+      setSecondsLeft(rem);
+    };
+    updateTick();
+    const interval = window.setInterval(updateTick, 500);
+    return () => window.clearInterval(interval);
+  }, [board.turnDeadline, board.match]);
 
-  // Prompt before leaving page
+  // Prompt before leaving active page
   useEffect(() => {
     const handleBeforeUnload = (event: BeforeUnloadEvent) => event.preventDefault();
     window.addEventListener('beforeunload', handleBeforeUnload);
     return () => window.removeEventListener('beforeunload', handleBeforeUnload);
   }, []);
 
-  // Establish socket connection
+  // Establish socket connection (subpath aware for /smoothjazz or /)
   useEffect(() => {
-    console.log('establishing connection')
-    const matchSocket = new Manager(process.env.REACT_APP_API_URL || '').socket("/match");
+    const cfg = socketConfig();
+    const matchSocket = new Manager(cfg.url, { path: cfg.path }).socket("/match");
 
     matchSocket.on("disconnect", () => console.log('socket disconnected'));
     matchSocket.on("connect", () => {
-      setSocket(matchSocket)
+      setSocket(matchSocket);
       console.log('socket connected');
     });
 
     return () => {
-      // Teardown
-      matchSocket.off("connect")
+      matchSocket.off("connect");
       matchSocket.disconnect();
-      matchSocket.off("disconnect")
+      matchSocket.off("disconnect");
     };
   }, []);
 
@@ -89,20 +118,22 @@ export default function MatchPage() {
     const toCardDict = (cards: Card[]) =>
       cards.reduce((dict, card) => dict.set(card.id, card), new Map<number, Card>());
 
+    const addLog = (log: string) => setLogs(p => [...p, log].slice(Math.max(p.length - 40, 0)));
+
     const playCards = (update: CardsUpdate, message = "played") => {
       const dict = toCardDict(update.cards);
       const trickCompleted = update.score !== undefined;
 
       setPlayers(prev => {
         let winnerName = "";
-        const players = prev.map(player => {
+        const updated = prev.map(player => {
           if (trickCompleted && player.pid === update.nextPID)
             winnerName = player.name;
           if (player.pid !== update.pid)
             return player;
 
-          const name = prev.find(player => player.pid === update.pid)?.name;
-          addLog(`${name} ${message} ${update.cards.map(c => c.toString()).join(", ")}`);
+          const pName = prev.find(p => p.pid === update.pid)?.name;
+          addLog(`${pName} ${message} ${update.cards.map(c => c.toString()).join(", ")}`);
           const [play, hand] = partition(player.hand, card => dict.has(card.id));
           play.forEach(card => card.update(dict.get(card.id)));
           return player.update({ hand: hand, play: [...player.play, ...play] });
@@ -110,34 +141,32 @@ export default function MatchPage() {
 
         setBoard(prev => {
           if (update.score !== undefined)
-            addLog(`${winnerName} won the trick ${update.score! > prev.score
-              ? ` and scored ${update.score! - prev.score} points` : ""}`);
-          return prev.update({ winnerPID: update.hintPID })
+            addLog(`${winnerName} won the trick${update.score! > prev.score
+              ? ` (+${update.score! - prev.score} pts)` : ""}`);
+          return prev.update({ winnerPID: update.hintPID });
         });
 
-        return players;
+        return updated;
       });
-    }
+    };
 
     const cleanupTrickAsync = async (score?: number, activePID?: number) => {
-      await new Promise(f => setTimeout(f, 1000));
+      await new Promise(f => setTimeout(f, 950));
 
-      // Remove played cards from players
       setPlayers(prev => {
         const trash: CardState[] = [];
-        const players = prev.map(player => {
-          player.play.forEach(card => trash.push(card.reset({ turn: 0 })))
+        const nextPlayers = prev.map(player => {
+          player.play.forEach(card => trash.push(card.reset({ turn: 0 })));
           return player.update({ play: [] });
         });
 
-        // Update board states
         setBoard(prev => prev.update({
           trash: [...prev.trash, ...trash], activePID: activePID, winnerPID: -1, score: score
         }));
 
-        return players;
+        return nextPlayers;
       });
-    }
+    };
 
     const withdrawPlaying = (ignorePlayer: number | undefined = undefined) => {
       setPlayers(prevPlayers => prevPlayers.map(player => {
@@ -145,29 +174,25 @@ export default function MatchPage() {
           return player;
 
         player.play.forEach(card =>
-          card.reset({ suit:
-            (!match.settings.debug && player.pid !== thisPID) ? Suit.Unknown : card.suit
+          card.reset({
+            suit: (!match.settings.debug && player.pid !== thisPID) ? Suit.Unknown : card.suit
           }));
 
         return player.update({ hand: [...player.hand, ...player.play], play: [] });
       }));
-    }
+    };
 
-    const addLog = (log: string) => setLogs(p => [...p, log].slice(Math.max(p.length - 5, 0)));
-
-    // Messages
     socket.on("error", (obj) => {
-      console.log(`raw error update: ${JSON.stringify(obj)}`);
-      const update = new ErrorUpdate(obj);
-      setError(new ErrorState(true, update.title, update.message));
-      setPlayers(prev => prev.map(player => player.updateFocus(toCardDict(update.cards))));
+      perfMonitor.measure("ws.error", () => {
+        const update = new ErrorUpdate(obj);
+        setError(new ErrorState(true, update.title, update.message));
+        setPlayers(prev => prev.map(player => player.updateFocus(toCardDict(update.cards))));
+      });
     });
 
     socket.on("leave", (obj) => {
-      console.log(`raw leave update: ${JSON.stringify(obj)}`);
       const update = new PlayerUpdate(obj);
-      addLog(`${update.name} has left the match`);
-
+      addLog(`${update.name} left the match`);
       if (update.PID === thisPID)
         navigate('/');
 
@@ -181,9 +206,8 @@ export default function MatchPage() {
     });
 
     socket.on("join", (obj) => {
-      console.log(`raw join update: ${JSON.stringify(obj)}`);
       const update = new PlayerUpdate(obj);
-      addLog(`${update.name} has joined the match`);
+      addLog(`${update.name} joined the match`);
 
       if (update.name === name && thisPID === -1) {
         thisPID = update.PID;
@@ -191,6 +215,7 @@ export default function MatchPage() {
       }
 
       setPlayers(prev => {
+        if (prev.some(p => p.pid === update.PID)) return prev;
         const south = update.PID === thisPID ? prev.length : prev.findIndex(p => p.pid === thisPID);
         const seat = seatOf(prev.length, south, match.settings.seats);
         return [...prev, new PlayerState(update.PID, update.name, update.level, seat)];
@@ -198,89 +223,79 @@ export default function MatchPage() {
     });
 
     socket.on("team", (obj) => {
-      console.log(`raw team update: ${JSON.stringify(obj)}`);
       const update = new TeamUpdate(obj);
-      setBoard(prev => {
-        return prev.update({
-          kittyPID: update.kittyPID,
-          defenders: update.defenders,
-          calledCards: update.calledCards ?? prev.calledCards,
-        });
-      });
+      setBoard(prev => prev.update({
+        kittyPID: update.kittyPID,
+        defenders: update.defenders,
+        calledCards: update.calledCards ?? prev.calledCards,
+      }));
     });
 
     socket.on("start", (obj) => {
-      console.log(`raw start update: ${JSON.stringify(obj)}`);
       const update = new StartUpdate(obj);
-      addLog(`Level ${update.rank} game started`);
+      addLog(`Level ${rankLabel(update.rank)} game started`);
 
-      setPlayers(prev => prev.map(player => player.update({ play: [] })));
+      setPlayers(prev => prev.map(player => player.update({ hand: [], play: [] })));
       setBoard(prev => prev.update({
-          deck: Array.from({length: update.cards}, (_, i) => new CardState(prev.options, -1-i)),
-          trash: [],
-          trump: new TrumpState(update.cards, update.rank, Suit.Joker),
-          activePID: update.activePID,
-          game: GamePhase.Draw
+        deck: Array.from({ length: update.cards }, (_, i) => new CardState(prev.options, -1 - i)),
+        kitty: [],
+        trash: [],
+        score: 0,
+        trump: new TrumpState(update.cards, update.rank, Suit.Joker),
+        activePID: update.activePID,
+        game: GamePhase.Draw,
       }));
     });
 
     socket.on("match", (obj) => {
-      console.log(`raw match update: ${JSON.stringify(obj)}`);
       const update = new MatchUpdate(obj);
       addLog(`Match ${MatchPhase[update.phase].toLowerCase()}`);
-      setBoard(prev => prev.update({match: update.phase}));
+      setBoard(prev => prev.update({ match: update.phase }));
     });
 
     socket.on("draw", (obj) => {
-      console.log(`raw draw update: ${JSON.stringify(obj)}`);
-      const update = new CardsUpdate(obj);
+      perfMonitor.measure("ws.draw", () => {
+        const update = new CardsUpdate(obj);
+        setBoard(prev => {
+          const deckCopy = [...prev.deck];
+          const draw = deckCopy.splice(-update.cards.length, update.cards.length);
+          draw.forEach((card, i) => card.update(update.cards[i]));
 
-      setBoard(prev => {
-        const draw = prev.deck.splice(-update.cards.length, update.cards.length);
-        draw.forEach((card, i) => card.update(update.cards[i]));
+          setPlayers(prevPlayers => prevPlayers.map(player =>
+            player.update(player.pid === update.pid ? { hand: [...player.hand, ...draw] } : undefined)
+          ));
 
-        // Add new cards to player's hand
-        setPlayers(prev => prev.map(player =>
-          player.update(player.pid === update.pid ? { hand: [...player.hand, ...draw] } : undefined)
-        ));
+          if (update.phase === GamePhase.Kitty)
+            withdrawPlaying();
 
-        // Withdraw bids as game starts
-        if (update.phase === GamePhase.Kitty)
-          withdrawPlaying();
-
-        return prev.update({ activePID: update.nextPID, game: update.phase });
+          return prev.update({ deck: deckCopy, activePID: update.nextPID, game: update.phase });
+        });
       });
     });
 
     socket.on("bid", (obj) => {
-      console.log(`raw bid update: ${JSON.stringify(obj)}`);
       const update = new CardsUpdate(obj);
-
-      playCards(update, "made a bid of");
+      playCards(update, "bid");
       withdrawPlaying(update.pid);
-      setBoard(prev => {
-        return prev.update({
-          trump: prev.trump.update(update.cards[0].suit),
-          activePID: update.nextPID ?? prev.activePID,
-        })
-      });
+      setBoard(prev => prev.update({
+        trump: prev.trump.update(update.cards[0].suit),
+        activePID: update.nextPID ?? prev.activePID,
+      }));
     });
 
     socket.on("kitty", (obj) => {
-      console.log(`raw kitty update: ${JSON.stringify(obj)}`);
       const update = new CardsUpdate(obj);
       const kittyCards = toCardDict(update.cards);
 
-      // Add kitty cards to board state
       setPlayers(prev => prev.map(player => {
         if (player.pid !== update.pid)
           return player;
 
         const [kitty, hand] = partition(player.hand, card => kittyCards.has(card.id));
         kitty.forEach(card => card.update(kittyCards.get(card.id), 0));
-        setBoard(prev => prev.update({
+        setBoard(prevBoard => prevBoard.update({
           kitty: kitty,
-          activePID: update.nextPID ?? prev.activePID,
+          activePID: update.nextPID ?? prevBoard.activePID,
           game: update.phase,
         }));
         return player.update({ hand: hand });
@@ -288,75 +303,61 @@ export default function MatchPage() {
     });
 
     socket.on("chao_di", (obj) => {
-      console.log(`raw chao_di update: ${JSON.stringify(obj)}`);
       const update = new CardsUpdate(obj);
-
       setBoard(prev => {
         const swapped = [...prev.kitty];
         swapped.forEach((card, i) => card.update(update.cards[i]));
-
         setPlayers(prevPlayers => prevPlayers.map(player =>
           player.pid === update.pid
             ? player.update({ hand: [...player.hand, ...swapped] })
             : player
         ));
-
         return prev.update({ kitty: [], activePID: update.nextPID, game: update.phase });
       });
     });
 
     socket.on("play", async (obj) => {
-      console.log(`raw play update: ${JSON.stringify(obj)}`);
       const update = new CardsUpdate(obj);
-
-      // Play cards
       playCards(update);
 
-      // Update states according to trick completion
       if (update.score === undefined) {
-        setBoard(prev => prev.update({activePID: update.nextPID}));
+        setBoard(prev => prev.update({ activePID: update.nextPID }));
       } else {
         await cleanupTrickAsync(update.score, update.nextPID);
       }
     });
 
     socket.on("end", async (obj) => {
-      console.log(`raw end update: ${JSON.stringify(obj)}`);
       const update = new EndUpdate(obj);
-
-      // Play cards
       playCards(update.play);
-
-      // Cleanup trick
       await cleanupTrickAsync(update.play.score);
-      await new Promise(f => setTimeout(f, 1000));
+      await new Promise(f => setTimeout(f, 850));
 
-      // Display kitty
       const kittyCards = toCardDict(update.kitty.cards);
       setBoard(prev => {
         prev.kitty.forEach(card => card.update(kittyCards.get(card.id)));
-
         setPlayers(prevPlayers => prevPlayers.map(player => {
           if (player.pid === update.kitty.pid) {
-            const name = prevPlayers.find(player => player.pid === update.kitty.pid)?.name;
-            addLog(`${name}'s kitty was ${update.kitty.cards.map(c => c.toString()).join(", ")}`);
-            addLog(`${prev.defenders.includes(update.kitty.nextPID!) ? "Defenders" : "Attackers"}
-              won with a final score of ${update.kitty.score}`);
+            const pName = prevPlayers.find(p => p.pid === update.kitty.pid)?.name;
+            addLog(`${pName}'s kitty: ${update.kitty.cards.map(c => c.toString()).join(", ")}`);
+            addLog(`${prev.defenders.includes(update.kitty.nextPID!) ? "Defenders" : "Attackers"} won (score: ${update.kitty.score})`);
           }
           return player.update({
             level: update.levels.get(player.pid),
             play: player.pid === update.kitty.pid ? prev.kitty : player.play
-          })
+          });
         }));
 
         return prev.update({
-          kitty: [], activePID: update.kitty.nextPID, game: GamePhase.End, score: update.kitty.score
+          kitty: [],
+          activePID: update.kitty.nextPID,
+          game: GamePhase.End,
+          score: update.kitty.score,
         });
       });
     });
 
     socket.on("sync", (obj) => {
-      console.log(`raw sync update: ${JSON.stringify(obj)}`);
       const viewerPid = Number(obj.viewerPid);
       thisPID = viewerPid;
       setPID(viewerPid);
@@ -410,30 +411,29 @@ export default function MatchPage() {
       }));
     });
 
-    // Join match
     socket.emit("join", new JoinEvent(Number(matchId), name));
 
     return () => {
-      // Teardown
-      socket.off("timer");
-      socket.off("sync");
-      socket.off("end");
-      socket.off("play");
-      socket.off("chao_di");
-      socket.off("kitty");
-      socket.off("bid");
-      socket.off("draw");
-      socket.off("match");
-      socket.off("start");
-      socket.off("join");
-      socket.off("leave");
-      socket.off("error");
+      ["timer", "sync", "end", "play", "chao_di", "kitty", "bid", "draw", "match", "start", "join", "leave", "error"]
+        .forEach(ev => socket.off(ev));
     };
-  // Must not depend on any mutable states
   }, [socket, name, matchId, match, navigate]);
 
+  const controlledPid = match.settings.debug && board.activePID >= 0 ? board.activePID : PID;
+  const selfPlayer = players.find(p => p.pid === controlledPid) || players.find(p => p.pid === PID);
+  const opponents = players.filter(p => p.pid !== selfPlayer?.pid);
+  const pickedCards = selfPlayer?.hand.filter(c => c.next.picked) ?? [];
+  const isMyTurn = board.activePID === selfPlayer?.pid;
+  const isMobile = viewportWidth < 768;
+
+  const clearSelection = useCallback(() => {
+    setPlayers(prev => prev.map(p => p.update({
+      hand: p.hand.map(c => c.reset({ picked: false }))
+    })));
+  }, []);
+
   class Control implements IControl {
-    private pid = () => match.settings.debug ? board.activePID : PID;
+    private pid = () => controlledPid;
     private picked = () => players.find(p => p.pid === this.pid())?.hand
       ?.filter(c => c.next.picked)?.map(c => c.card()) ?? [];
 
@@ -445,34 +445,429 @@ export default function MatchPage() {
     resume = () => socket?.emit("resume", new PlayerEvent(matchId, this.pid()));
     addAi = () => socket?.emit("add_ai", { matchId });
     next = () => {
-      setBoard(prev => prev.update({game: GamePhase.Waiting}));
+      setBoard(prev => prev.update({ game: GamePhase.Waiting }));
       socket?.emit("next", new PlayerEvent(matchId, this.pid()));
     };
-    pick = (picked: CardState) => setPlayers(players.map(player => player.update({
-      hand: player.hand.map(card => card.reset({ picked:
-        (card.id === picked.id && (match.settings.debug || player.pid === PID)) !== card.next.picked
-      })
-    )})));
+    pick = (picked: CardState) => setPlayers(prev => prev.map(player => player.update({
+      hand: player.hand.map(card => card.reset({
+        picked: (card.id === picked.id && (match.settings.debug || player.pid === PID)) !== card.next.picked
+      }))
+    })));
     play = () => {
-      // Reset highlights
       setPlayers(prev => prev.map(player => player.updateFocus()));
       socket?.emit("play", new CardsEvent(matchId, this.pid(), this.picked()));
     };
   }
-  board.control = new Control();
+  const control = new Control();
+  board.control = control;
 
-  return (!socket ?
-    <p>Loading ...</p> :
-    <motion.div style={Styles.window}>
-      { players.map(p => <PlayerZone key={p.pid} player={p} board={board} parent={zone} />) }
-      { board.match === MatchPhase.Started && <TrumpZone parent={zone} trump={board.trump} /> }
-      <ControlZone parent={zone} board={board} />
-      <CenterZone board={board} deck={deck} />
-      <KittyZone board={board} deck={deck} />
-      { match.settings.logs && <LogsZone logs={logs} deck={deck} /> }
+  const copyInviteLink = () => {
+    const base = getBasePath();
+    const url = `${window.location.origin}${base}/joinMatch?match_id=${matchId}`;
+    if (navigator.clipboard) {
+      navigator.clipboard.writeText(url).catch(() => {});
+    }
+    setCopiedInvite(true);
+    setTimeout(() => setCopiedInvite(false), 2000);
+  };
+
+  const fillWithAi = () => {
+    const needed = Math.max(0, match.settings.seats - players.length);
+    for (let i = 0; i < needed; i++) {
+      control.addAi();
+    }
+  };
+
+  const kittySize = match.settings.seats === 6 ? 6 : 8;
+  const phaseLabel =
+    board.match === MatchPhase.Created ? "Lobby" :
+    board.match === MatchPhase.Paused ? "Paused" :
+    board.match === MatchPhase.Ended ? "Match Over" :
+    board.game === GamePhase.Draw ? (board.deck.length <= kittySize ? "Bid / Claim Kitty" : "Drawing") :
+    board.game === GamePhase.Kitty ? `Hide Kitty (${kittySize})` :
+    board.game === GamePhase.Play ? "Playing" :
+    board.game === GamePhase.End ? "Round Complete" : "Waiting...";
+
+  const trumpLabel =
+    board.trump.suit === Suit.Joker || board.trump.suit === Suit.Unknown
+      ? `No Trump (${rankLabel(board.trump.rank || 2)})`
+      : `${SUIT_SYMBOL[board.trump.suit]}${rankLabel(board.trump.rank || 2)}`;
+
+  const trickCardW = isMobile ? 74 : 92;
+  const trickCardH = Math.round(trickCardW * 1.4);
+
+  if (!socket) {
+    return (
+      <div className="sj-table" style={{ alignItems: "center", justifyContent: "center" }}>
+        <h2>Connecting to Match #{matchId}...</h2>
+      </div>
+    );
+  }
+
+  return (
+    <div className="sj-table">
+      {/* Top Status HUD */}
+      <header className="sj-hud">
+        <div className="sj-hud-group">
+          <span className="sj-pill">#{matchId} · {phaseLabel}</span>
+          {board.match >= MatchPhase.Started && (
+            <>
+              <span className="sj-pill sj-pill-accent" data-testid="trump-badge">
+                Trump: {trumpLabel}
+              </span>
+              <span className="sj-pill" data-testid="score-badge">
+                Score: {board.score}
+              </span>
+              {board.deck.length > 0 && (
+                <span className="sj-pill">Deck: {board.deck.length}</span>
+              )}
+              {secondsLeft !== null && (
+                <span className={`sj-pill ${secondsLeft <= 5 ? "sj-pill-accent" : ""}`}>
+                  ⏱ {secondsLeft}s
+                </span>
+              )}
+            </>
+          )}
+        </div>
+
+        <div className="sj-hud-group">
+          <button type="button" className="sj-icon-btn" onClick={copyInviteLink}>
+            {copiedInvite ? "✓ Copied" : "Share"}
+          </button>
+          {board.kitty.length > 0 && (
+            <button type="button" className="sj-icon-btn" onClick={() => setShowKittyModal(true)}>
+              Kitty ({board.kitty.length})
+            </button>
+          )}
+          {match.settings.logs && (
+            <button type="button" className="sj-icon-btn" onClick={() => setShowLogsModal(true)}>
+              Logs
+            </button>
+          )}
+          {board.match === MatchPhase.Started && (
+            <button type="button" className="sj-icon-btn" onClick={control.pause}>
+              Pause
+            </button>
+          )}
+          {board.match === MatchPhase.Paused && (
+            <button type="button" className="sj-icon-btn" onClick={control.resume}>
+              Resume
+            </button>
+          )}
+        </div>
+      </header>
+
+      {/* Opponents Row */}
+      {opponents.length > 0 && (
+        <section className="sj-opponents" aria-label="Opponents">
+          {opponents.map(p => {
+            const isDef = board.defenders.includes(p.pid);
+            const isKitty = board.kittyPID === p.pid;
+            const isActive = board.activePID === p.pid && board.match === MatchPhase.Started;
+            const isWin = board.winnerPID === p.pid;
+            return (
+              <div
+                key={p.pid}
+                className={`sj-seat-badge ${isActive ? "active" : ""} ${isWin ? "winner" : ""}`}
+              >
+                <div className="sj-seat-row">
+                  <span className="sj-seat-name">
+                    {isWin ? "🏆 " : ""}{p.name}
+                  </span>
+                  <span>Lv {rankLabel(p.level)}</span>
+                </div>
+                <div className="sj-seat-row" style={{ opacity: 0.85 }}>
+                  <span>
+                    {board.match >= MatchPhase.Started
+                      ? `${isKitty ? "🐱 " : ""}${isDef ? "🛡️ Def" : "🗡️ Atk"}`
+                      : "Ready"}
+                  </span>
+                  <span>🃏 {p.hand.length}</span>
+                </div>
+              </div>
+            );
+          })}
+        </section>
+      )}
+
+      {/* Center Table Arena */}
+      <main className="sj-arena">
+        {board.match === MatchPhase.Created ? (
+          <div className="sj-lobby-card">
+            <h2 style={{ marginTop: 0 }}>Match #{matchId} Lobby</h2>
+            <p>
+              Waiting for players ({players.length} / {match.settings.seats})
+            </p>
+            <ul style={{ listStyle: "none", padding: 0, margin: "12px 0" }}>
+              {players.map(p => (
+                <li key={p.pid} style={{ padding: "4px 0", fontWeight: 600 }}>
+                  • {p.name} {p.pid === PID ? "(You)" : ""}
+                </li>
+              ))}
+            </ul>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 8, justifyContent: "center" }}>
+              <button type="button" className="sj-action-btn" onClick={control.addAi}>
+                + Add AaronAI
+              </button>
+              <button type="button" className="sj-action-btn accent" onClick={fillWithAi}>
+                Fill with AI &amp; Start
+              </button>
+              <button type="button" className="sj-action-btn secondary" onClick={copyInviteLink}>
+                {copiedInvite ? "✓ Link Copied" : "Copy Invite Link"}
+              </button>
+              <button type="button" className="sj-action-btn danger" onClick={control.leave}>
+                Leave
+              </button>
+            </div>
+          </div>
+        ) : (
+          <>
+            {board.calledCards.length > 0 && (
+              <div className="sj-pill sj-pill-accent" style={{ marginBottom: 8 }}>
+                Partner Card:{" "}
+                {board.calledCards
+                  .map(c => `${SUIT_SYMBOL[c.suit] || c.suit}${rankLabel(c.rank)} (#${c.occurrence}${c.found ? " ✓" : ""})`)
+                  .join(", ")}
+              </div>
+            )}
+
+            {board.game === GamePhase.Draw && board.deck.length > 0 && (
+              <div className="sj-deck-area">
+                <div
+                  className="sj-deck-stack"
+                  onClick={() => control.draw()}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") control.draw(); }}
+                  data-testid="deck-pile"
+                >
+                  <img
+                    className="sj-card-img"
+                    style={{ width: trickCardW, height: trickCardH }}
+                    src={require(`../assets/${board.options.back}`)}
+                    alt="Deck"
+                  />
+                  <span className="sj-pill sj-pill-accent">
+                    {board.deck.length <= kittySize
+                      ? `Tap to Claim Kitty (${board.deck.length})`
+                      : `Tap to Draw (${board.deck.length})`}
+                  </span>
+                </div>
+              </div>
+            )}
+
+            {/* Played cards / Current trick */}
+            <div className="sj-trick-grid" style={{ marginTop: board.game === GamePhase.Draw ? 12 : 0 }}>
+              {players.filter(p => p.play.length > 0).map(p => (
+                <div
+                  key={p.pid}
+                  className={`sj-trick-slot ${board.winnerPID === p.pid ? "winning" : ""}`}
+                >
+                  <span className="sj-trick-label">
+                    {board.winnerPID === p.pid ? "🏆 " : ""}{p.name}
+                  </span>
+                  <div className="sj-trick-cards">
+                    {p.play.map((card, i) => (
+                      <img
+                        key={card.id}
+                        className="sj-card-img"
+                        style={{
+                          width: trickCardW,
+                          height: trickCardH,
+                          marginLeft: i === 0 ? 0 : -Math.round(trickCardW * 0.55),
+                        }}
+                        src={require(`../assets/${card.png()}`)}
+                        alt={card.card().toString()}
+                      />
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </>
+        )}
+      </main>
+
+      {/* Player Hand & Bottom Controls */}
+      {selfPlayer && (
+        <section className="sj-hand-shell">
+          <div className="sj-self-bar">
+            <div className="sj-hud-group">
+              <strong>
+                {selfPlayer.name} {match.settings.debug ? `(Controlling)` : ""}
+              </strong>
+              {board.match >= MatchPhase.Started && (
+                <>
+                  <span className="sj-pill">
+                    {board.kittyPID === selfPlayer.pid ? "🐱 " : ""}
+                    {board.defenders.includes(selfPlayer.pid) ? "🛡️ Defender" : "🗡️ Attacker"}
+                  </span>
+                  <span className="sj-pill">Lv {rankLabel(selfPlayer.level)}</span>
+                </>
+              )}
+              {isMyTurn && board.match === MatchPhase.Started && (
+                <span className="sj-pill sj-pill-turn" data-testid="your-turn-badge">
+                  YOUR TURN
+                </span>
+              )}
+            </div>
+            <div className="sj-hud-group">
+              {pickedCards.length > 0 && (
+                <span className="sj-pill sj-pill-accent">
+                  Selected ({pickedCards.length}): {pickedCards.map(c => c.card().toString()).join(" ")}
+                </span>
+              )}
+              <span className="sj-pill">Hand: {selfPlayer.hand.length}</span>
+            </div>
+          </div>
+
+          {selfPlayer.hand.length > 0 && (
+            <ResponsiveHand
+              cards={selfPlayer.hand}
+              trump={board.trump}
+              viewportWidth={viewportWidth}
+              onPick={(card) => control.pick(card)}
+            />
+          )}
+
+          {/* Action Bar */}
+          {board.match !== MatchPhase.Created && (
+            <div className="sj-actions">
+              {board.match === MatchPhase.Paused && (
+                <button type="button" className="sj-action-btn accent" onClick={control.resume}>
+                  Resume Match
+                </button>
+              )}
+
+              {board.match === MatchPhase.Started && board.game === GamePhase.Draw && (
+                <>
+                  <button
+                    type="button"
+                    className="sj-action-btn"
+                    disabled={!isMyTurn}
+                    onClick={control.draw}
+                  >
+                    {board.deck.length <= kittySize ? `Claim Kitty (${board.deck.length})` : "Draw Card"}
+                  </button>
+                  <button
+                    type="button"
+                    className="sj-action-btn accent"
+                    disabled={pickedCards.length === 0}
+                    onClick={control.bid}
+                  >
+                    Bid Trump ({pickedCards.length})
+                  </button>
+                </>
+              )}
+
+              {board.match === MatchPhase.Started && board.game === GamePhase.Kitty && (
+                <button
+                  type="button"
+                  className="sj-action-btn accent"
+                  disabled={!isMyTurn || pickedCards.length !== kittySize}
+                  onClick={control.hide}
+                >
+                  Hide Kitty ({pickedCards.length}/{kittySize})
+                </button>
+              )}
+
+              {board.match === MatchPhase.Started && board.game === GamePhase.Play && (
+                <>
+                  <button
+                    type="button"
+                    className="sj-action-btn"
+                    disabled={!isMyTurn || pickedCards.length === 0}
+                    onClick={control.play}
+                  >
+                    Play ({pickedCards.length})
+                  </button>
+                  {match.settings.chaoDi && board.trash.length === 0 && (
+                    <button
+                      type="button"
+                      className="sj-action-btn accent"
+                      disabled={pickedCards.length < 2}
+                      onClick={control.bid}
+                    >
+                      Chao Di (抄底)
+                    </button>
+                  )}
+                </>
+              )}
+
+              {board.match === MatchPhase.Started && board.game === GamePhase.End && (
+                <button type="button" className="sj-action-btn accent" onClick={control.next}>
+                  Next Game
+                </button>
+              )}
+
+              {board.match === MatchPhase.Started && board.game === GamePhase.Waiting && (
+                <button type="button" className="sj-action-btn secondary" disabled>
+                  Waiting for other players...
+                </button>
+              )}
+
+              {board.match === MatchPhase.Ended && (
+                <button type="button" className="sj-action-btn accent" onClick={() => navigate('/')}>
+                  Match Ended · Back Home
+                </button>
+              )}
+
+              {pickedCards.length > 0 && (
+                <button type="button" className="sj-action-btn secondary" onClick={clearSelection}>
+                  Clear
+                </button>
+              )}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* Kitty Modal */}
+      {showKittyModal && (
+        <div className="sj-modal-backdrop" onClick={() => setShowKittyModal(false)}>
+          <div className="sj-modal" onClick={(e) => e.stopPropagation()}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <h3 style={{ margin: 0 }}>Hidden Kitty ({board.kitty.length})</h3>
+              <button type="button" className="sj-icon-btn" onClick={() => setShowKittyModal(false)}>✕</button>
+            </div>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 8, justifyContent: "center", marginTop: 14 }}>
+              {board.kitty.map(c => (
+                <img
+                  key={c.id}
+                  className="sj-card-img"
+                  style={{ width: trickCardW, height: trickCardH }}
+                  src={require(`../assets/${c.png()}`)}
+                  alt={c.card().toString()}
+                />
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Logs Modal */}
+      {showLogsModal && (
+        <div className="sj-modal-backdrop" onClick={() => setShowLogsModal(false)}>
+          <div className="sj-modal" onClick={(e) => e.stopPropagation()}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <h3 style={{ margin: 0 }}>Game Logs</h3>
+              <button type="button" className="sj-icon-btn" onClick={() => setShowLogsModal(false)}>✕</button>
+            </div>
+            <ul style={{ marginTop: 12, paddingLeft: 18 }}>
+              {logs.slice().reverse().map((l, idx) => (
+                <li key={idx} style={{ marginBottom: 4 }}>{l}</li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      )}
+
+      {/* Status Codes reference kept for compatibility */}
+      <span style={{ display: "none" }}>{STATUS_CODES.Winner.description}</span>
+
       <AnimatePresence initial={false} mode="wait">
-        { error.show && <Error error={error} onClose={() => setError(new ErrorState())} /> }
+        {error.show && <Error error={error} onClose={() => setError(new ErrorState())} />}
       </AnimatePresence>
-    </motion.div>
+    </div>
   );
 }
