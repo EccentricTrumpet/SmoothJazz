@@ -10,6 +10,8 @@ export interface UIOptions {
   cardBack: CardBackStyle;
   deckStyle: DeckStyle;
   theme: ThemeMode;
+  fanOut: boolean;
+  dockZoom: boolean;
 }
 
 const STORAGE_KEY = "smoothjazz_ui_options";
@@ -20,6 +22,8 @@ export const DEFAULT_UI_OPTIONS: UIOptions = {
   cardBack: "red",
   deckStyle: "classic",
   theme: "dark",
+  fanOut: true,
+  dockZoom: true,
 };
 
 export function loadUIOptions(): UIOptions {

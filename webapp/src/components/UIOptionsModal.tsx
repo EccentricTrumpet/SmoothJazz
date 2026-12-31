@@ -97,6 +97,28 @@ export const UIOptionsModal: FC<UIOptionsModalProps> = ({
           </select>
         </label>
 
+        <label htmlFor="ui-fanout">
+          <input
+            type="checkbox"
+            role="switch"
+            id="ui-fanout"
+            checked={options.fanOut}
+            onChange={(e) => update("fanOut", e.target.checked)}
+          />
+          {isZh ? "扇形展开手牌 (Arc Fanout)" : "Arc fanout hand layout"}
+        </label>
+
+        <label htmlFor="ui-dockzoom">
+          <input
+            type="checkbox"
+            role="switch"
+            id="ui-dockzoom"
+            checked={options.dockZoom}
+            onChange={(e) => update("dockZoom", e.target.checked)}
+          />
+          {isZh ? "悬停放大效果 (Dock Magnification)" : "Dock-style hover magnification"}
+        </label>
+
         <button type="button" className="sj-action-btn" style={{ width: "100%", marginTop: 8 }} onClick={onClose}>
           {isZh ? "完成" : "Done"}
         </button>
