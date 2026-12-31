@@ -10,6 +10,7 @@ export class CookieState {
     minPoints: number;
     kittyMultiplier: string;
     fluidPartnerships: boolean;
+    turnTimeout: number;
 
     constructor(jsonObj?: {
         name?: string,
@@ -23,6 +24,7 @@ export class CookieState {
         minPoints?: number,
         kittyMultiplier?: string,
         fluidPartnerships?: boolean,
+        turnTimeout?: number,
     }) {
         this.name = jsonObj?.name || "";
         this.seats = jsonObj?.seats ?? 4;
@@ -35,5 +37,6 @@ export class CookieState {
         this.minPoints = jsonObj?.minPoints ?? 0;
         this.kittyMultiplier = jsonObj?.kittyMultiplier || "exponential";
         this.fluidPartnerships = jsonObj?.fluidPartnerships ?? false;
+        this.turnTimeout = jsonObj?.turnTimeout ?? 0;
     }
 }

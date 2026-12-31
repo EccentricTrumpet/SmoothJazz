@@ -115,3 +115,12 @@ class MatchService:
                 self._persist(match)
                 rooms.append(room)
         return rooms
+
+    def tick_timers(self, now: float | None = None) -> list[Room]:
+        rooms: list[Room] = []
+        for match_id, match in list(self.__matches.items()):
+            room = Room(Event("", {"matchId": match_id}))
+            if match.tick_timer(room, now=now):
+                self._persist(match)
+                rooms.append(room)
+        return rooms
