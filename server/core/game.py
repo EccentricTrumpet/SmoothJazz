@@ -425,6 +425,51 @@ class Game:
             self.__ready_pids.add(pid)
         return len(self.__ready_pids) == len(self.__players)
 
+    def sync_state(self, viewer_pid: int, debug: bool = False) -> dict:
+        """Build a full board state snapshot for a reconnecting/resuming player."""
+        current_trick = (
+            self._tricks[-1]
+            if self._tricks and not self._tricks[-1].ended
+            else None
+        )
+        players_payload = []
+        for p in self.__players.all():
+            secret = not debug and p.pid != viewer_pid
+            play_cards = (
+                current_trick._play_cards.get(p.pid, [])
+                if current_trick is not None
+                else []
+            )
+            players_payload.append(
+                {
+                    **p.json(),
+                    "hand": [c.json(secret) for c in p._hand],
+                    "play": [c.json(False) for c in play_cards],
+                }
+            )
+
+        kitty_secret = (
+            not debug
+            and self.phase != GamePhase.END
+            and viewer_pid != self._kitty_pid
+        )
+        return {
+            "viewerPid": viewer_pid,
+            "gamePhase": int(self.phase),
+            "activePid": self._active_pid,
+            "kittyPid": self._kitty_pid,
+            "winnerPid": current_trick.winner_pid if current_trick is not None else -1,
+            "score": self._score,
+            "defenders": self.__players.defenders(),
+            "calledCards": self._called_cards,
+            "totalCards": self.__decks * DECK_SIZE,
+            "trumpRank": self.__order.trump_rank,
+            "trumpSuit": str(self.__order.trump_suit),
+            "deck": [c.json(True) for c in self._deck],
+            "kitty": [c.json(kitty_secret) for c in self._kitty],
+            "players": players_payload,
+        }
+
     def to_dict(self) -> dict:
         return {
             "options": self._options,

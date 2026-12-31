@@ -105,3 +105,13 @@ class EndUpdate(Update):
             "kitty": self.kitty.json(),
             "players": self.players.json(),
         }
+
+
+class SyncUpdate(Update):
+    """Complete board state snapshot sent to a player on reconnect/resume."""
+
+    def __init__(self, payload: dict) -> None:
+        self._payload = payload
+
+    def json(self, _=False) -> dict:
+        return self._payload

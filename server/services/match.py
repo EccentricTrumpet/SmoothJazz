@@ -100,3 +100,18 @@ class MatchService:
 
     def next(self, event: PlayerEvent) -> Room_:
         return self._call(event, lambda match: match.next)
+
+    def pause(self, event: PlayerEvent) -> Room_:
+        return self._call(event, lambda match: match.pause)
+
+    def resume(self, event: PlayerEvent) -> Room_:
+        return self._call(event, lambda match: match.resume)
+
+    def disconnect(self, sid: str) -> list[Room]:
+        rooms: list[Room] = []
+        for match_id, match in self.__matches.items():
+            room = Room(Event(sid, {"matchId": match_id}))
+            if match.handle_disconnect(sid, room):
+                self._persist(match)
+                rooms.append(room)
+        return rooms
