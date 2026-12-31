@@ -124,3 +124,24 @@ class MatchService:
                 self._persist(match)
                 rooms.append(room)
         return rooms
+
+    def add_ai(self, event: Event, name: str | None = None) -> Room_:
+        if event.match_id not in self.__matches:
+            return None
+        match = self.__matches[event.match_id]
+        room = Room(event)
+        try:
+            match.add_ai(room, name=name)
+            self._persist(match)
+        except PlayerError as error:
+            room.reply("error", error)
+        return room
+
+    def step_ai_all(self) -> list[Room]:
+        rooms: list[Room] = []
+        for match_id, match in list(self.__matches.items()):
+            room = Room(Event("", {"matchId": match_id}))
+            if match.step_ai(room):
+                self._persist(match)
+                rooms.append(room)
+        return rooms

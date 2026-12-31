@@ -33,6 +33,7 @@ class MatchSettings:
             True if self.seats % 2 == 1 else bool(json.get("fluidPartnerships", False))
         )
         self.turn_timeout = max(0, int(json.get("turnTimeout", 0)))
+        self.ai_count = max(0, min(self.seats - 1, int(json.get("aiCount", 0))))
 
     def json(self) -> dict:
         return {
@@ -47,6 +48,7 @@ class MatchSettings:
             "kittyMultiplier": self.kitty_multiplier,
             "fluidPartnerships": self.fluid_partnerships,
             "turnTimeout": self.turn_timeout,
+            "aiCount": self.ai_count,
         }
 
 
@@ -77,8 +79,8 @@ class Match:
         # Public
         self.players = Players()
 
-    def __add_player(self, name: str, sid: str, room: Room) -> None:
-        room.public("join", PlayerUpdate(self.players.add(name, sid)))
+    def __add_player(self, name: str, sid: str, room: Room, is_ai: bool = False) -> None:
+        room.public("join", PlayerUpdate(self.players.add(name, sid, is_ai=is_ai)))
 
     def __ensure_cards(self, event: CardsEvent) -> None:
         if not self.players[event.pid].has_cards(event.cards):
@@ -131,9 +133,17 @@ class Match:
         if self.__settings.debug and len(self.players) == 1:
             for i in range(len(self.players), self.__settings.seats):
                 self.__add_player(f"Mock{i}", event.sid, room)
+        # Add configured AI players once creator joins
+        elif self.__settings.ai_count > 0 and len(self.players) == 1:
+            for i in range(1, self.__settings.ai_count + 1):
+                if len(self.players) < self.__settings.seats:
+                    self.__add_player(f"AaronAI {i}", "", room, is_ai=True)
 
         # Start the game if all players have joined
-        if len(self.players) == self.__settings.seats:
+        self._maybe_start(room)
+
+    def _maybe_start(self, room: Room) -> None:
+        if len(self.players) == self.__settings.seats and self.__phase == MatchPhase.CREATED:
             # In the first game, the bidder is the kitty player
             new_game = Game(
                 self.players,
@@ -145,6 +155,26 @@ class Match:
             self.__games.append(new_game)
             self.__phase = MatchPhase.STARTED
             room.public("match", MatchUpdate(self.__phase))
+
+    def add_ai(self, room: Room, name: str | None = None) -> None:
+        if self.__phase != MatchPhase.CREATED:
+            raise PlayerError("Cannot add AI", "Match has already started.")
+        if len(self.players) >= self.__settings.seats:
+            raise PlayerError("Match full", "All seats are already filled.")
+        ai_num = sum(1 for p in self.players.all() if p.is_ai) + 1
+        self.__add_player(name or f"AaronAI {ai_num}", "", room, is_ai=True)
+        self._maybe_start(room)
+
+    def step_ai(self, room: Room) -> bool:
+        if self.__phase != MatchPhase.STARTED or not self.__games:
+            return False
+        game = self.__games[-1]
+        if game.step_ai(self.__id, room):
+            if (next_pid := game.next_pid) != -1 and self.players[next_pid].level == LEVELS[-1]:
+                self.__phase = MatchPhase.ENDED
+                room.public("match", MatchUpdate(self.__phase))
+            return True
+        return False
 
     def pause(self, event: PlayerEvent, room: Room) -> None:
         if self.__phase != MatchPhase.STARTED:
@@ -172,7 +202,9 @@ class Match:
         return False
 
     def handle_disconnect(self, sid: str, room: Room) -> bool:
-        affected = [p for p in self.players.all() if p.sid == sid]
+        if not sid:
+            return False
+        affected = [p for p in self.players.all() if not p.is_ai and p.sid == sid]
         if not affected:
             return False
         for p in affected:
@@ -249,6 +281,7 @@ class Match:
                     "name": p.name,
                     "level": p.level,
                     "defender": p.defender,
+                    "isAi": p.is_ai,
                     "hand": [c.json() for c in p._hand],
                 }
                 for p in self.players.all()
@@ -265,7 +298,12 @@ class Match:
         match.__phase = MatchPhase(int(data.get("phase", 0)))
         restored_players: list[Player] = []
         for pdata in data.get("players", []):
-            player = Player(int(pdata["pid"]), str(pdata["name"]), "")
+            player = Player(
+                int(pdata["pid"]),
+                str(pdata["name"]),
+                "",
+                is_ai=bool(pdata.get("isAi", False)),
+            )
             player.level = int(pdata.get("level", 2))
             player.defender = bool(pdata.get("defender", False))
             player._hand = [

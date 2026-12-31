@@ -23,8 +23,8 @@ class Players:
     def json(self) -> list[dict]:
         return [player.json() for player in self.__players.values()]
 
-    def add(self, name: str, sid: str) -> Player:
-        player = Player(next(self.__player_ids), name, sid)
+    def add(self, name: str, sid: str, is_ai: bool = False) -> Player:
+        player = Player(next(self.__player_ids), name, sid, is_ai=is_ai)
         self.__players[player.pid] = player
         return player
 

@@ -3,6 +3,7 @@ import logging
 from abstractions import (
     CallPartnerEvent,
     CardsEvent,
+    Event,
     JoinEvent,
     PlayerEvent,
     Room,
@@ -81,6 +82,11 @@ class MatchNamespace(Namespace):
         """event listener when client resumes a paused match"""
         self.__update(self.__service.resume(PlayerEvent(request.sid, payload)))
 
+    def on_add_ai(self, payload) -> None:
+        """event listener to add an AaronAI bot player to the lobby"""
+        name = payload.get("name") if isinstance(payload, dict) else None
+        self.__update(self.__service.add_ai(Event(request.sid, payload), name=name))
+
 
 def _emit_room(socketio: SocketIO, namespace: str, room: Room | None) -> None:
     for update in room or []:
@@ -97,14 +103,16 @@ def init_sockets(app: Flask, match_service: MatchService) -> SocketIO:
     socketio = SocketIO(app, cors_allowed_origins="*", logger=True)
     socketio.on_namespace(MatchNamespace("/match", match_service))
 
-    def _timer_loop() -> None:
+    def _background_loop() -> None:
         while True:
-            socketio.sleep(1)
+            socketio.sleep(0.5)
             try:
                 for room in match_service.tick_timers():
                     _emit_room(socketio, "/match", room)
+                for room in match_service.step_ai_all():
+                    _emit_room(socketio, "/match", room)
             except Exception as exc:
-                logging.error("Timer loop error: %s", exc)
+                logging.error("Background loop error: %s", exc)
 
-    socketio.start_background_task(_timer_loop)
+    socketio.start_background_task(_background_loop)
     return socketio

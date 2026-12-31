@@ -21,6 +21,7 @@ from core import (
     Trump,
     game_config_for_players,
 )
+from core.ai import AaronAI, AIBase
 from core.format import Format
 from core.players import Players
 from core.trick import Trick
@@ -225,6 +226,102 @@ class Game:
                     room,
                 )
                 return True
+        return False
+
+    def step_ai(self, match_id: int, room: Room, bot: AIBase | None = None) -> bool:
+        """Execute a single AI action if an AI player should act right now."""
+        ai = bot if bot is not None else AaronAI()
+
+        # During DRAW phase, let AI players bid trump once if they hold a good bid
+        if self.phase == GamePhase.DRAW and self.__trump == Trump.NONE:
+            for p in self.__players.all():
+                if p.is_ai and p._hand:
+                    bid_cards = ai.choose_bid(
+                        p._hand, self.__order, self.__trump, self.__bidder_pid, p.pid
+                    )
+                    if bid_cards:
+                        try:
+                            self.bid(
+                                CardsEvent(
+                                    p.sid,
+                                    {
+                                        "matchId": match_id,
+                                        "playerId": p.pid,
+                                        "cards": [c.json() for c in bid_cards],
+                                    },
+                                ),
+                                room,
+                            )
+                            return True
+                        except PlayerError:
+                            pass
+
+        # In END phase, auto-ready AI players so human players don't wait on bots
+        if self.phase == GamePhase.END:
+            for p in self.__players.all():
+                if p.is_ai and p.pid not in self.__ready_pids:
+                    self.__ready_pids.add(p.pid)
+                    return False
+            return False
+
+        active = self.__players[self._active_pid]
+        if not active.is_ai:
+            return False
+
+        pid = active.pid
+        if self.phase == GamePhase.DRAW:
+            self.draw(PlayerEvent(active.sid, {"matchId": match_id, "playerId": pid}), room)
+            return True
+
+        if self.phase == GamePhase.KITTY:
+            cards = ai.choose_kitty(active._hand, self.__order, self._kitty_size)
+            self.kitty(
+                CardsEvent(
+                    active.sid,
+                    {
+                        "matchId": match_id,
+                        "playerId": pid,
+                        "cards": [c.json() for c in cards],
+                    },
+                ),
+                room,
+            )
+            return True
+
+        if self.phase == GamePhase.PLAY:
+            current_trick = (
+                self._tricks[-1]
+                if self._tricks and not self._tricks[-1].ended
+                else None
+            )
+            fallback = self.compute_legal_play(pid)
+            chosen = ai.choose_play(active, self.__order, current_trick, fallback)
+            try:
+                self.play(
+                    CardsEvent(
+                        active.sid,
+                        {
+                            "matchId": match_id,
+                            "playerId": pid,
+                            "cards": [c.json() for c in chosen],
+                        },
+                    ),
+                    room,
+                )
+            except PlayerError:
+                self.play(
+                    CardsEvent(
+                        active.sid,
+                        {
+                            "matchId": match_id,
+                            "playerId": pid,
+                            "cards": [c.json() for c in fallback],
+                        },
+                    ),
+                    room,
+                )
+            return True
+
         return False
 
     def _auto_deal_hands(self, room: Room) -> None:

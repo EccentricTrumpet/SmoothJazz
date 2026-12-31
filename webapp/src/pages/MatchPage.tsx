@@ -443,6 +443,7 @@ export default function MatchPage() {
     leave = () => socket?.emit("leave", new PlayerEvent(matchId, this.pid()));
     pause = () => socket?.emit("pause", new PlayerEvent(matchId, this.pid()));
     resume = () => socket?.emit("resume", new PlayerEvent(matchId, this.pid()));
+    addAi = () => socket?.emit("add_ai", { matchId });
     next = () => {
       setBoard(prev => prev.update({game: GamePhase.Waiting}));
       socket?.emit("next", new PlayerEvent(matchId, this.pid()));

@@ -10,4 +10,5 @@ export interface IControl {
     leave: () => void;
     pause: () => void;
     resume: () => void;
+    addAi: () => void;
 }

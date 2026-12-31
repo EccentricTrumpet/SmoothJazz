@@ -116,11 +116,12 @@ class Order:
 
 
 class Player:
-    def __init__(self, pid: int, name: str, sid: str) -> None:
+    def __init__(self, pid: int, name: str, sid: str, is_ai: bool = False) -> None:
         # Inputs
         self.pid = pid
         self.name = name
         self.sid = sid
+        self.is_ai = is_ai
 
         # Protected for testing
         self._hand: Cards = []
@@ -136,6 +137,7 @@ class Player:
             "name": self.name,
             "level": self.level,
             "connected": self.connected,
+            "isAi": self.is_ai,
         }
 
     def draw(self, cards: Cards) -> None:
