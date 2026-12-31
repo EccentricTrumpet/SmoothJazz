@@ -36,12 +36,27 @@ class MatchGet(MethodView):
             )
 
 
+class MatchList(MethodView):
+    init_every_request = False
+
+    def __init__(self, match_service: MatchService) -> None:
+        self.__match_service = match_service
+
+    def get(self):
+        return (
+            {"matches": self.__match_service.list_matches()},
+            200,
+            {"Cache-Control": "no-cache, no-store, must-revalidate"},
+        )
+
+
 def init_http(service: MatchService, static_path: str) -> Flask:
     app = Flask(__name__, static_url_path="", static_folder=static_path)
     CORS(app, resources={r"/*": {"origins": "*"}})
 
     # Match APIs
     app.add_url_rule("/match", view_func=MatchPost.as_view("matchPost", service))
+    app.add_url_rule("/matches", view_func=MatchList.as_view("matchList", service))
     app.add_url_rule("/match/<int:id>", view_func=MatchGet.as_view("matchGet", service))
 
     # Redirect all other routes to index.html (React app)
