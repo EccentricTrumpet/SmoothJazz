@@ -213,6 +213,51 @@ export default function NewMatchPage() {
               </label>
             </fieldset>
           </details>
+          <details>
+            <summary>Card Counting Assistance (Beginner)</summary>
+            <fieldset>
+              <label htmlFor="cc-voids">
+                <input
+                  type="checkbox"
+                  role="switch"
+                  id="cc-voids"
+                  checked={cookieState.cardCounting.voidSuits}
+                  onChange={(e) => setCookieState(v => ({ ...v, cardCounting: { ...v.cardCounting, voidSuits: e.target.checked } }))}
+                />
+                Track which player is out of which suit
+              </label>
+              <label htmlFor="cc-pairs">
+                <input
+                  type="checkbox"
+                  role="switch"
+                  id="cc-pairs"
+                  checked={cookieState.cardCounting.pairs}
+                  onChange={(e) => setCookieState(v => ({ ...v, cardCounting: { ...v.cardCounting, pairs: e.target.checked } }))}
+                />
+                Track whether a player may still have pairs
+              </label>
+              <label htmlFor="cc-holders">
+                <input
+                  type="checkbox"
+                  role="switch"
+                  id="cc-holders"
+                  checked={cookieState.cardCounting.cardHolders}
+                  onChange={(e) => setCookieState(v => ({ ...v, cardCounting: { ...v.cardCounting, cardHolders: e.target.checked } }))}
+                />
+                Track remaining cards &amp; possible holders
+              </label>
+              <label htmlFor="cc-hands">
+                <input
+                  type="checkbox"
+                  role="switch"
+                  id="cc-hands"
+                  checked={cookieState.cardCounting.possibleHands}
+                  onChange={(e) => setCookieState(v => ({ ...v, cardCounting: { ...v.cardCounting, possibleHands: e.target.checked } }))}
+                />
+                Track which cards each player may have
+              </label>
+            </fieldset>
+          </details>
           <button type="submit">
             Start
           </button>

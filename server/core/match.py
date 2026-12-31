@@ -34,6 +34,13 @@ class MatchSettings:
         )
         self.turn_timeout = max(0, int(json.get("turnTimeout", 0)))
         self.ai_count = max(0, min(self.seats - 1, int(json.get("aiCount", 0))))
+        raw_cc = json.get("cardCounting") or {}
+        self.card_counting = {
+            "voidSuits": bool(raw_cc.get("voidSuits", False)),
+            "pairs": bool(raw_cc.get("pairs", False)),
+            "cardHolders": bool(raw_cc.get("cardHolders", False)),
+            "possibleHands": bool(raw_cc.get("possibleHands", False)),
+        }
 
     def json(self) -> dict:
         return {
@@ -49,6 +56,7 @@ class MatchSettings:
             "fluidPartnerships": self.fluid_partnerships,
             "turnTimeout": self.turn_timeout,
             "aiCount": self.ai_count,
+            "cardCounting": self.card_counting,
         }
 
 

@@ -3,6 +3,7 @@
 export * from './ErrorComponent';
 export * from './BackdropComponent';
 export * from './CardComponent';
+export * from './CardCounterModal';
 export * from './CenterZone';
 export * from './ControlZone';
 export * from './CardsZone';
