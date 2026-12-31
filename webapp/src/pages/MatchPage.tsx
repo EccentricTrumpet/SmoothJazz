@@ -9,10 +9,19 @@ import { BoardState, CardState, ErrorState, PlayerState, TrumpState } from "../a
 import {
   CardsUpdate, EndUpdate, ErrorUpdate, MatchUpdate, PlayerUpdate, StartUpdate, TeamUpdate
 } from "../abstractions/updates";
-import { Error, ResponsiveHand } from "../components";
+import { Error, ResponsiveHand, UIOptionsModal } from "../components";
 import { STATUS_CODES } from "../Constants";
 import { perfMonitor } from "../utils/perf";
 import { getBasePath, socketConfig } from "../utils/basePath";
+import {
+  getAnimationDuration,
+  getCardBackFilter,
+  getTrickCleanupDelay,
+  loadUIOptions,
+  saveUIOptions,
+  t,
+  UIOptions,
+} from "../utils/uiOptions";
 
 function partition<T>(a: T[], cond: (e: T) => boolean): [T[], T[]] {
   return a.reduce(([t, f], e) => cond(e) ? [[...t, e], f] : [t, [...f, e]], [[], []] as [T[], T[]]);
@@ -66,8 +75,15 @@ export default function MatchPage() {
   const [socket, setSocket] = useState<Socket>();
   const [showKittyModal, setShowKittyModal] = useState(false);
   const [showLogsModal, setShowLogsModal] = useState(false);
+  const [showOptionsModal, setShowOptionsModal] = useState(false);
+  const [uiOptions, setUiOptions] = useState<UIOptions>(() => loadUIOptions());
   const [copiedInvite, setCopiedInvite] = useState(false);
   const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
+
+  const handleUiOptionsChange = (next: UIOptions) => {
+    setUiOptions(next);
+    saveUIOptions(next);
+  };
 
   // Countdown tick for turn action timer
   useEffect(() => {
@@ -151,7 +167,7 @@ export default function MatchPage() {
     };
 
     const cleanupTrickAsync = async (score?: number, activePID?: number) => {
-      await new Promise(f => setTimeout(f, 950));
+      await new Promise(f => setTimeout(f, getTrickCleanupDelay(loadUIOptions().animationSpeed)));
 
       setPlayers(prev => {
         const trash: CardState[] = [];
@@ -478,19 +494,24 @@ export default function MatchPage() {
     }
   };
 
+  const lang = uiOptions.language;
+  const animDuration = getAnimationDuration(uiOptions.animationSpeed);
+  const backFilter = getCardBackFilter(uiOptions.cardBack);
+  const highContrast = uiOptions.deckStyle === "high-contrast";
+
   const kittySize = match.settings.seats === 6 ? 6 : 8;
   const phaseLabel =
-    board.match === MatchPhase.Created ? "Lobby" :
-    board.match === MatchPhase.Paused ? "Paused" :
-    board.match === MatchPhase.Ended ? "Match Over" :
-    board.game === GamePhase.Draw ? (board.deck.length <= kittySize ? "Bid / Claim Kitty" : "Drawing") :
-    board.game === GamePhase.Kitty ? `Hide Kitty (${kittySize})` :
-    board.game === GamePhase.Play ? "Playing" :
-    board.game === GamePhase.End ? "Round Complete" : "Waiting...";
+    board.match === MatchPhase.Created ? t(lang, "lobby") :
+    board.match === MatchPhase.Paused ? t(lang, "paused") :
+    board.match === MatchPhase.Ended ? t(lang, "matchOver") :
+    board.game === GamePhase.Draw ? (board.deck.length <= kittySize ? t(lang, "bidOrKitty") : t(lang, "drawing")) :
+    board.game === GamePhase.Kitty ? `${t(lang, "hideKitty")} (${kittySize})` :
+    board.game === GamePhase.Play ? t(lang, "playing") :
+    board.game === GamePhase.End ? t(lang, "roundComplete") : t(lang, "waiting");
 
   const trumpLabel =
     board.trump.suit === Suit.Joker || board.trump.suit === Suit.Unknown
-      ? `No Trump (${rankLabel(board.trump.rank || 2)})`
+      ? `${t(lang, "noTrump")} (${rankLabel(board.trump.rank || 2)})`
       : `${SUIT_SYMBOL[board.trump.suit]}${rankLabel(board.trump.rank || 2)}`;
 
   const trickCardW = isMobile ? 74 : 92;
@@ -551,9 +572,12 @@ export default function MatchPage() {
           )}
           {board.match === MatchPhase.Paused && (
             <button type="button" className="sj-icon-btn" onClick={control.resume}>
-              Resume
+              {t(lang, "resume")}
             </button>
           )}
+          <button type="button" className="sj-icon-btn" onClick={() => setShowOptionsModal(true)} aria-label="UI Options">
+            ⚙
+          </button>
         </div>
       </header>
 
@@ -643,7 +667,7 @@ export default function MatchPage() {
                 >
                   <img
                     className="sj-card-img"
-                    style={{ width: trickCardW, height: trickCardH }}
+                    style={{ width: trickCardW, height: trickCardH, filter: backFilter }}
                     src={require(`../assets/${board.options.back}`)}
                     alt="Deck"
                   />
@@ -727,6 +751,8 @@ export default function MatchPage() {
               trump={board.trump}
               viewportWidth={viewportWidth}
               onPick={(card) => control.pick(card)}
+              animationDuration={animDuration}
+              highContrast={highContrast}
             />
           )}
 
@@ -860,6 +886,14 @@ export default function MatchPage() {
             </ul>
           </div>
         </div>
+      )}
+
+      {showOptionsModal && (
+        <UIOptionsModal
+          options={uiOptions}
+          onChange={handleUiOptionsChange}
+          onClose={() => setShowOptionsModal(false)}
+        />
       )}
 
       {/* Status Codes reference kept for compatibility */}

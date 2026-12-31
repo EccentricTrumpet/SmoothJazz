@@ -11,3 +11,4 @@ export * from './LogsZone';
 export * from './PlayerZone';
 export * from './ResponsiveHand';
 export * from './TrumpZone';
+export * from './UIOptionsModal';
