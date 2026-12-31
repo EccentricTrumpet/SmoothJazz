@@ -9,10 +9,30 @@ from core.updates import CardsUpdate, EndUpdate, GamePhase, StartUpdate, TeamUpd
 
 
 class Game:
-    def __init__(self, players: Players, room: Room, lead: int, bid_team=False) -> None:
+    def __init__(
+        self,
+        players: Players,
+        room: Room,
+        lead: int,
+        bid_team=False,
+        options: dict | None = None,
+    ) -> None:
         # Inputs
         self.__players = players
         self.__bid_team = bid_team
+        self._options = options or {}
+
+        # Match options (#55)
+        self._auto_deal: bool = bool(self._options.get("autoDeal", False))
+        self._chao_di: bool = bool(self._options.get("chaoDi", False))
+        self._no_trump_crossing: bool = bool(self._options.get("noTrumpCrossing", True))
+        self._points_threshold: int = int(
+            self._options.get("pointsThreshold", DECK_THRESHOLD)
+        )
+        self._min_points: int = int(self._options.get("minPoints", 0))
+        self._kitty_multiplier: str = str(
+            self._options.get("kittyMultiplier", "exponential")
+        )
 
         # Protected for testing
         self._kitty_pid = lead
@@ -46,6 +66,31 @@ class Game:
         room.public("start", StartUpdate(lead, len(indices), self.__order.trump_rank))
         room.public("team", TeamUpdate(lead, self.__players.defenders()))
 
+        if self._auto_deal and len(self._deck) > KITTY_SIZE:
+            self._auto_deal_hands(room)
+
+    def _auto_deal_hands(self, room: Room) -> None:
+        all_players = self.__players.all()
+        if not all_players:
+            return
+        dealt: dict[int, Cards] = {p.pid: [] for p in all_players}
+        pid = self._active_pid
+        while len(self._deck) > KITTY_SIZE:
+            dealt[pid].append(self._deck.pop())
+            pid = self.__players.next(pid)
+        self._active_pid = self._kitty_pid
+        for player in all_players:
+            cards = dealt[player.pid]
+            if cards:
+                player.draw(cards)
+                room.secret_to(
+                    "draw",
+                    player.sid,
+                    CardsUpdate(
+                        player.pid, cards, self._active_pid, phase=self.phase
+                    ),
+                )
+
     def __ensure_valid_event(self, phase: GamePhase, pid: int | None = None) -> None:
         if phase != self.phase:
             raise PlayerError("Invalid action", "You can't do that right now.")
@@ -73,11 +118,39 @@ class Game:
         )
 
     def bid(self, event: CardsEvent, room: Room) -> None:
-        self.__ensure_valid_event(GamePhase.DRAW)
+        is_chao_di = (
+            self._chao_di
+            and self.phase == GamePhase.PLAY
+            and len(self._tricks) == 0
+            and len(self._kitty) == KITTY_SIZE
+        )
+        if not is_chao_di:
+            self.__ensure_valid_event(GamePhase.DRAW)
         trump = self.__order.trump_type(event.cards)
 
         if trump == Trump.NONE:
             raise PlayerError("Invalid bid", "You must bid trump ranks or joker pairs.")
+
+        if is_chao_di:
+            if trump < Trump.PAIR or trump <= self.__trump:
+                raise PlayerError(
+                    "Invalid chao di",
+                    "Chao di requires a stronger trump pair or joker pair.",
+                )
+            self.__order.reset(event.cards[0].suit)
+            self.__trump, self.__bidder_pid = trump, event.pid
+            swapped = list(self._kitty)
+            self._kitty = []
+            self.__players[event.pid].draw(swapped)
+            self._active_pid = event.pid
+            self.phase = GamePhase.KITTY
+            room.public("bid", CardsUpdate(event.pid, event.cards, next_pid=self._active_pid))
+            room.secret_to(
+                "chao_di",
+                self.__players[event.pid].sid,
+                CardsUpdate(event.pid, swapped, self._active_pid, phase=self.phase),
+            )
+            return
 
         if self.__bidder_pid != event.pid:
             # If bidder is different from current bidder, trumps must be of a higher priority
@@ -99,10 +172,13 @@ class Game:
 
         if self.__bid_team:
             self._kitty_pid = event.pid
+            if len(self._deck) == KITTY_SIZE:
+                self._active_pid = event.pid
             self.__players.assign_fixed_team(event.pid)
             room.public("team", TeamUpdate(event.pid, self.__players.defenders()))
 
-        room.public("bid", CardsUpdate(event.pid, event.cards))
+        next_pid = self._active_pid if len(self._deck) == KITTY_SIZE else None
+        room.public("bid", CardsUpdate(event.pid, event.cards, next_pid=next_pid))
 
     def kitty(self, event: CardsEvent, room: Room) -> None:
         self.__ensure_valid_event(GamePhase.KITTY, event.pid)
@@ -115,9 +191,13 @@ class Game:
         self.__players[event.pid].play(event.cards)
         self._kitty = event.cards
 
-        # Update states
+        # Update states (lead play starts from original kitty_pid)
         self.phase = GamePhase.PLAY
-        room.secret("kitty", CardsUpdate(event.pid, event.cards, phase=self.phase))
+        self._active_pid = self._kitty_pid
+        room.secret(
+            "kitty",
+            CardsUpdate(event.pid, event.cards, self._active_pid, phase=self.phase),
+        )
 
     # Update ending state and return final kitty play update
     def _end(self) -> CardsUpdate:
@@ -127,13 +207,21 @@ class Game:
         if (trick := self._tricks[-1]).winner_pid in self.__players.attackers():
             multiple = 2
             if len((winner := trick.winning_play).tractors) > 0:
-                multiple = 2 ** (1 + max(len(t.pairs) for t in winner.tractors))
+                max_pairs = max(len(t.pairs) for t in winner.tractors)
+                if self._kitty_multiplier == "linear":
+                    multiple = 2 * (1 + max_pairs)
+                else:
+                    multiple = 2 ** (1 + max_pairs)
             elif len(winner.pairs) > 0:
                 multiple = 4
             self._score += multiple * sum(c.points for c in self._kitty)
 
         # Update level up players and resolve next lead player
-        if self._score >= 2 * (threshold := DECK_THRESHOLD * self.__decks):
+        threshold = self._points_threshold * self.__decks
+        is_no_trump = self.__order.trump_suit == Suit.JOKER
+        block_crossing = is_no_trump and not self._no_trump_crossing
+
+        if self._score >= 2 * threshold:
             # Attackers win
             levels = (self._score - 2 * threshold) // threshold
             self.next_pid = self.__players.next(kitty_pid)
@@ -149,11 +237,17 @@ class Game:
                 if self._score <= 0
                 else 2 if self._score < threshold else 1
             )
+            if self._min_points > 0 and self._score <= self._min_points:
+                levels += 1
             self.next_pid = self.__players.next(kitty_pid, 2)
             for defender in self.__players.defenders():
                 player = self.__players[defender]
-                # Bisect right: lowest level > player's level
-                max_level = LEVELS[bisect_right(LEVELS, player.level)]
+                if block_crossing:
+                    # Cannot cross boss/milestone level on no-trump if disabled
+                    max_level = LEVELS[bisect_left(LEVELS, player.level)]
+                else:
+                    # Bisect right: lowest level > player's level
+                    max_level = LEVELS[bisect_right(LEVELS, player.level)]
                 player.level = min(max_level, player.level + levels)
 
         return CardsUpdate(kitty_pid, self._kitty, self.next_pid, score=self._score)

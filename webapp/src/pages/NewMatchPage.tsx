@@ -14,9 +14,14 @@ export default function NewMatchPage() {
     setCookieState(new CookieState(savedOptions));
   }, [cookie])
 
-  const handleChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+  const handleChange = (event: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
     const name = event.target.name;
-    const value = event.target.type === 'checkbox' ? event.target.checked : event.target.value;
+    let value: string | boolean | number = event.target.value;
+    if (event.target instanceof HTMLInputElement && event.target.type === 'checkbox') {
+      value = event.target.checked;
+    } else if (event.target instanceof HTMLInputElement && event.target.type === 'number') {
+      value = Number(event.target.value);
+    }
     setCookieState(values => ({...values, [name]: value}));
   }
 
@@ -61,7 +66,7 @@ export default function NewMatchPage() {
                 />
                 Debug mode
               </label>
-              <label htmlFor="debug">
+              <label htmlFor="logs">
                 <input
                   type="checkbox"
                   role="switch"
@@ -71,6 +76,77 @@ export default function NewMatchPage() {
                   onChange={handleChange}
                 />
                 Game logs
+              </label>
+              <label htmlFor="autoDeal">
+                <input
+                  type="checkbox"
+                  role="switch"
+                  id="autoDeal"
+                  name="autoDeal"
+                  checked={cookieState.autoDeal}
+                  onChange={handleChange}
+                />
+                Auto deal cards
+              </label>
+              <label htmlFor="chaoDi">
+                <input
+                  type="checkbox"
+                  role="switch"
+                  id="chaoDi"
+                  name="chaoDi"
+                  checked={cookieState.chaoDi}
+                  onChange={handleChange}
+                />
+                Chao Di (抄底 counter-bid kitty)
+              </label>
+              <label htmlFor="noTrumpCrossing">
+                <input
+                  type="checkbox"
+                  role="switch"
+                  id="noTrumpCrossing"
+                  name="noTrumpCrossing"
+                  checked={cookieState.noTrumpCrossing}
+                  onChange={handleChange}
+                />
+                Allow No-Trump boss crossing (无主过河)
+              </label>
+              <label htmlFor="pointsThreshold">
+                Points threshold per deck
+                <input
+                  type="number"
+                  id="pointsThreshold"
+                  name="pointsThreshold"
+                  min={10}
+                  max={40}
+                  step={5}
+                  value={cookieState.pointsThreshold}
+                  onChange={handleChange}
+                />
+              </label>
+              <label htmlFor="minPoints">
+                Minimum points range bonus (e.g. 15)
+                <input
+                  type="number"
+                  id="minPoints"
+                  name="minPoints"
+                  min={0}
+                  max={60}
+                  step={5}
+                  value={cookieState.minPoints}
+                  onChange={handleChange}
+                />
+              </label>
+              <label htmlFor="kittyMultiplier">
+                Kitty multiplier (扣底倍数)
+                <select
+                  id="kittyMultiplier"
+                  name="kittyMultiplier"
+                  value={cookieState.kittyMultiplier}
+                  onChange={handleChange}
+                >
+                  <option value="exponential">Exponential (2x / 4x / 8x / 16x)</option>
+                  <option value="linear">Linear (2x / 4x / 6x / 8x)</option>
+                </select>
               </label>
             </fieldset>
           </details>

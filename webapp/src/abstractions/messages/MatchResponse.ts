@@ -9,11 +9,23 @@ class MatchSettings {
     seats: number;
     debug: boolean;
     logs: boolean;
+    autoDeal: boolean;
+    chaoDi: boolean;
+    noTrumpCrossing: boolean;
+    pointsThreshold: number;
+    minPoints: number;
+    kittyMultiplier: string;
 
     constructor(jsonObj?: any) {
-        this.seats =  jsonObj && "seats" in jsonObj ? Number(jsonObj["seats"]) : -1;
+        this.seats = jsonObj && "seats" in jsonObj ? Number(jsonObj["seats"]) : -1;
         this.debug = jsonObj && "debug" in jsonObj ? Boolean(jsonObj["debug"]) : false;
         this.logs = jsonObj && "logs" in jsonObj ? Boolean(jsonObj["logs"]) : false;
+        this.autoDeal = jsonObj && "autoDeal" in jsonObj ? Boolean(jsonObj["autoDeal"]) : true;
+        this.chaoDi = jsonObj && "chaoDi" in jsonObj ? Boolean(jsonObj["chaoDi"]) : false;
+        this.noTrumpCrossing = jsonObj && "noTrumpCrossing" in jsonObj ? Boolean(jsonObj["noTrumpCrossing"]) : true;
+        this.pointsThreshold = jsonObj && "pointsThreshold" in jsonObj ? Number(jsonObj["pointsThreshold"]) : 20;
+        this.minPoints = jsonObj && "minPoints" in jsonObj ? Number(jsonObj["minPoints"]) : 0;
+        this.kittyMultiplier = jsonObj && "kittyMultiplier" in jsonObj ? String(jsonObj["kittyMultiplier"]) : "exponential";
     }
 }
 
