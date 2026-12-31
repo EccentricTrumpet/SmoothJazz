@@ -1,8 +1,25 @@
 import random
 from bisect import bisect_left, bisect_right
 
-from abstractions import Card, Cards, CardsEvent, PlayerError, PlayerEvent, Room, Suit
-from core import DECK_SIZE, DECK_THRESHOLD, KITTY_SIZE, LEVELS, SUIT_SIZE, Order, Trump
+from abstractions import (
+    CallPartnerEvent,
+    Card,
+    Cards,
+    CardsEvent,
+    PlayerError,
+    PlayerEvent,
+    Room,
+    Suit,
+)
+from core import (
+    DECK_SIZE,
+    DECK_THRESHOLD,
+    LEVELS,
+    SUIT_SIZE,
+    Order,
+    Trump,
+    game_config_for_players,
+)
 from core.players import Players
 from core.trick import Trick
 from core.updates import CardsUpdate, EndUpdate, GamePhase, StartUpdate, TeamUpdate
@@ -33,6 +50,10 @@ class Game:
         self._kitty_multiplier: str = str(
             self._options.get("kittyMultiplier", "exponential")
         )
+        self._fluid_partnerships: bool = (
+            bool(self._options.get("fluidPartnerships", False))
+            or len(players) % 2 == 1
+        )
 
         # Protected for testing
         self._kitty_pid = lead
@@ -43,11 +64,12 @@ class Game:
         self._deck: Cards = []
 
         # Private
-        self.__decks = len(players) // 2
+        self.__decks, self._kitty_size = game_config_for_players(len(players))
         self.__bidder_pid = -1
         self.__trump = Trump.NONE
         self.__order = Order(self.__players[lead].level)
         self.__ready_pids: set[int] = set()
+        self._called_cards: list[dict] = []
 
         # Public
         self.phase = GamePhase.DRAW
@@ -62,11 +84,17 @@ class Game:
             self._deck.append(Card(index, suits[suit], rank + 1))
         random.shuffle(self._deck)
 
-        self.__players.assign_fixed_team(lead)
+        if self._fluid_partnerships:
+            self.__players.assign_solo_defender(lead)
+        else:
+            self.__players.assign_fixed_team(lead)
         room.public("start", StartUpdate(lead, len(indices), self.__order.trump_rank))
-        room.public("team", TeamUpdate(lead, self.__players.defenders()))
+        room.public(
+            "team",
+            TeamUpdate(lead, self.__players.defenders(), self._called_cards or None),
+        )
 
-        if self._auto_deal and len(self._deck) > KITTY_SIZE:
+        if self._auto_deal and len(self._deck) > self._kitty_size:
             self._auto_deal_hands(room)
 
     def _auto_deal_hands(self, room: Room) -> None:
@@ -75,7 +103,7 @@ class Game:
             return
         dealt: dict[int, Cards] = {p.pid: [] for p in all_players}
         pid = self._active_pid
-        while len(self._deck) > KITTY_SIZE:
+        while len(self._deck) > self._kitty_size:
             dealt[pid].append(self._deck.pop())
             pid = self.__players.next(pid)
         self._active_pid = self._kitty_pid
@@ -101,14 +129,14 @@ class Game:
         self.__ensure_valid_event(GamePhase.DRAW, event.pid)
 
         # Draw cards
-        count = 1 if len(self._deck) > KITTY_SIZE else KITTY_SIZE
+        count = 1 if len(self._deck) > self._kitty_size else self._kitty_size
         cards = [self._deck.pop() for _ in range(count)]
         self.__players[event.pid].draw(cards)
 
         # Update states
         if len(self._deck) == 0:
             self.phase = GamePhase.KITTY
-        elif len(self._deck) == KITTY_SIZE:
+        elif len(self._deck) == self._kitty_size:
             self._active_pid = self._kitty_pid
         else:
             self._active_pid = self.__players.next(self._active_pid)
@@ -122,7 +150,7 @@ class Game:
             self._chao_di
             and self.phase == GamePhase.PLAY
             and len(self._tricks) == 0
-            and len(self._kitty) == KITTY_SIZE
+            and len(self._kitty) == self._kitty_size
         )
         if not is_chao_di:
             self.__ensure_valid_event(GamePhase.DRAW)
@@ -172,20 +200,103 @@ class Game:
 
         if self.__bid_team:
             self._kitty_pid = event.pid
-            if len(self._deck) == KITTY_SIZE:
+            if len(self._deck) == self._kitty_size:
                 self._active_pid = event.pid
-            self.__players.assign_fixed_team(event.pid)
-            room.public("team", TeamUpdate(event.pid, self.__players.defenders()))
+            if self._fluid_partnerships:
+                self.__players.assign_solo_defender(event.pid)
+            else:
+                self.__players.assign_fixed_team(event.pid)
+            room.public(
+                "team",
+                TeamUpdate(
+                    event.pid, self.__players.defenders(), self._called_cards or None
+                ),
+            )
 
-        next_pid = self._active_pid if len(self._deck) == KITTY_SIZE else None
+        next_pid = self._active_pid if len(self._deck) == self._kitty_size else None
         room.public("bid", CardsUpdate(event.pid, event.cards, next_pid=next_pid))
+
+    def call_partner(self, event: CallPartnerEvent, room: Room) -> None:
+        if not self._fluid_partnerships:
+            raise PlayerError("Invalid action", "Fluid partnerships are not enabled.")
+        if event.pid != self._kitty_pid:
+            raise PlayerError("Invalid action", "Only the kitty player can call partners.")
+        if len(self._tricks) > 0:
+            raise PlayerError("Invalid action", "Partners must be called before the first trick.")
+        needed = max(1, (len(self.__players) // 2) - 1)
+        if len(event.called_cards) == 0 or len(event.called_cards) > needed:
+            raise PlayerError(
+                "Invalid partner call",
+                f"Must call between 1 and {needed} partner card(s).",
+            )
+        self._called_cards = [
+            {
+                "suit": str(item["suit"]),
+                "rank": int(item["rank"]),
+                "occurrence": int(item["occurrence"]),
+                "seen": 0,
+                "found": False,
+            }
+            for item in event.called_cards
+        ]
+        room.public(
+            "team",
+            TeamUpdate(self._kitty_pid, self.__players.defenders(), self._called_cards),
+        )
+
+    def _ensure_default_called_cards(self, room: Room) -> None:
+        if not self._fluid_partnerships or self._called_cards:
+            return
+        needed = max(1, (len(self.__players) // 2) - 1)
+        non_trumps = [s for s in Order.SUITS if s != self.__order.trump_suit]
+        rank = 1 if self.__order.trump_rank != 1 else 13
+        self._called_cards = [
+            {
+                "suit": str(non_trumps[i % len(non_trumps)]),
+                "rank": rank,
+                "occurrence": 1,
+                "seen": 0,
+                "found": False,
+            }
+            for i in range(needed)
+        ]
+        room.public(
+            "team",
+            TeamUpdate(self._kitty_pid, self.__players.defenders(), self._called_cards),
+        )
+
+    def _check_partner_reveal(self, pid: int, cards: Cards, room: Room) -> None:
+        if not self._fluid_partnerships or not self._called_cards:
+            return
+        revealed = False
+        for card in cards:
+            for call in self._called_cards:
+                if (
+                    not call["found"]
+                    and str(card.suit) == call["suit"]
+                    and card.rank == call["rank"]
+                ):
+                    call["seen"] += 1
+                    if call["seen"] >= call["occurrence"]:
+                        call["found"] = True
+                        self.__players.add_defender(pid)
+                        revealed = True
+        if revealed:
+            room.public(
+                "team",
+                TeamUpdate(
+                    self._kitty_pid, self.__players.defenders(), self._called_cards
+                ),
+            )
 
     def kitty(self, event: CardsEvent, room: Room) -> None:
         self.__ensure_valid_event(GamePhase.KITTY, event.pid)
 
         # Number of cards must be correct
-        if len(event.cards) != KITTY_SIZE:
-            raise PlayerError("Invalid kitty", "Wrong number of cards.")
+        if len(event.cards) != self._kitty_size:
+            raise PlayerError(
+                "Invalid kitty", f"Wrong number of cards (expected {self._kitty_size})."
+            )
 
         # Hide kitty
         self.__players[event.pid].play(event.cards)
@@ -239,7 +350,11 @@ class Game:
             )
             if self._min_points > 0 and self._score <= self._min_points:
                 levels += 1
-            self.next_pid = self.__players.next(kitty_pid, 2)
+            self.next_pid = (
+                self.__players.next_defender(kitty_pid)
+                if self._fluid_partnerships or len(self.__players) != 4
+                else self.__players.next(kitty_pid, 2)
+            )
             for defender in self.__players.defenders():
                 player = self.__players[defender]
                 if block_crossing:
@@ -255,6 +370,10 @@ class Game:
     def play(self, event: CardsEvent, room: Room) -> None:
         self.__ensure_valid_event(GamePhase.PLAY, event.pid)
 
+        # Ensure partner card(s) are called before first trick starts
+        if len(self._tricks) == 0:
+            self._ensure_default_called_cards(room)
+
         # Create new trick if needed
         if len(self._tricks) == 0 or self._tricks[-1].ended:
             self._tricks.append(Trick(len(self.__players), self.__order))
@@ -266,6 +385,7 @@ class Game:
         trick.play(player, event.cards, other_players)
 
         played_cards = trick.last_played_cards or event.cards
+        self._check_partner_reveal(event.pid, played_cards, room)
         if trick.toss_failed:
             if event.pid in self.__players.defenders():
                 self._score += trick.toss_penalty

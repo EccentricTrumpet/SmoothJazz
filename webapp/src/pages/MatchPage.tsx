@@ -201,7 +201,11 @@ export default function MatchPage() {
       console.log(`raw team update: ${JSON.stringify(obj)}`);
       const update = new TeamUpdate(obj);
       setBoard(prev => {
-        return prev.update({ kittyPID: update.kittyPID, defenders: update.defenders });
+        return prev.update({
+          kittyPID: update.kittyPID,
+          defenders: update.defenders,
+          calledCards: update.calledCards ?? prev.calledCards,
+        });
       });
     });
 

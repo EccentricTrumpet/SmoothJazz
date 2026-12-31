@@ -82,6 +82,19 @@ class CardsEvent(PlayerEvent):
         ]
 
 
+class CallPartnerEvent(PlayerEvent):
+    def __init__(self, sid: str, payload: dict) -> None:
+        super().__init__(sid, payload)
+        self.called_cards: list[dict] = [
+            {
+                "suit": Suit(item["suit"]),
+                "rank": int(item["rank"]),
+                "occurrence": max(1, int(item.get("occurrence", 1))),
+            }
+            for item in payload.get("calledCards", [])
+        ]
+
+
 class Update(ABC):
     @abstractmethod
     def json(self, secret: bool = False) -> dict: ...

@@ -1,6 +1,12 @@
 import logging
 
-from abstractions import CardsEvent, JoinEvent, PlayerEvent, Room
+from abstractions import (
+    CallPartnerEvent,
+    CardsEvent,
+    JoinEvent,
+    PlayerEvent,
+    Room,
+)
 from flask import Flask, request
 from flask_socketio import Namespace, SocketIO, emit, join_room
 from services.match import MatchService
@@ -50,6 +56,12 @@ class MatchNamespace(Namespace):
     def on_kitty(self, payload) -> None:
         """event listener when client hides kitty"""
         self.__update(self.__service.kitty(CardsEvent(request.sid, payload)))
+
+    def on_call_partner(self, payload) -> None:
+        """event listener when kitty player calls a partner card (fluid partnerships)"""
+        self.__update(
+            self.__service.call_partner(CallPartnerEvent(request.sid, payload))
+        )
 
     def on_play(self, payload) -> None:
         """event listener when client plays a card"""

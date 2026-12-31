@@ -38,12 +38,21 @@ class StartUpdate(Update):
 
 
 class TeamUpdate(Update):
-    def __init__(self, kitty_pid: int, defenders: list[int]) -> None:
+    def __init__(
+        self,
+        kitty_pid: int,
+        defenders: list[int],
+        called_cards: list[dict] | None = None,
+    ) -> None:
         self.kitty_pid = kitty_pid
         self.defenders = defenders
+        self.called_cards = called_cards
 
     def json(self, _=False) -> dict:
-        return {"kittyPid": self.kitty_pid, "defenders": self.defenders}
+        data: dict = {"kittyPid": self.kitty_pid, "defenders": self.defenders}
+        if self.called_cards is not None:
+            data["calledCards"] = self.called_cards
+        return data
 
 
 class MatchUpdate(Update):

@@ -1,4 +1,12 @@
-from abstractions import CardsEvent, JoinEvent, PlayerError, PlayerEvent, Response, Room
+from abstractions import (
+    CallPartnerEvent,
+    CardsEvent,
+    JoinEvent,
+    PlayerError,
+    PlayerEvent,
+    Response,
+    Room,
+)
 from core import LEVELS
 from core.game import Game
 from core.players import Players
@@ -7,7 +15,8 @@ from core.updates import MatchPhase, MatchUpdate, PlayerUpdate
 
 class MatchSettings:
     def __init__(self, json: dict) -> None:
-        self.seats = int(json.get("seats", 4))
+        seats = int(json.get("seats", 4))
+        self.seats = max(4, min(8, seats))
         self.debug = bool(json.get("debug", False))
         self.logs = bool(json.get("logs", False))
         self.auto_deal = bool(json.get("autoDeal", True))
@@ -18,6 +27,10 @@ class MatchSettings:
         multiplier = str(json.get("kittyMultiplier", "exponential"))
         self.kitty_multiplier = (
             multiplier if multiplier in ("exponential", "linear") else "exponential"
+        )
+        # Odd player counts require fluid partnerships; optional for even counts
+        self.fluid_partnerships = (
+            True if self.seats % 2 == 1 else bool(json.get("fluidPartnerships", False))
         )
 
     def json(self) -> dict:
@@ -31,6 +44,7 @@ class MatchSettings:
             "pointsThreshold": self.points_threshold,
             "minPoints": self.min_points,
             "kittyMultiplier": self.kitty_multiplier,
+            "fluidPartnerships": self.fluid_partnerships,
         }
 
 
@@ -115,6 +129,9 @@ class Match:
     def kitty(self, event: CardsEvent, room: Room) -> None:
         self.__ensure_cards(event)
         self.__games[-1].kitty(event, room)
+
+    def call_partner(self, event: CallPartnerEvent, room: Room) -> None:
+        self.__games[-1].call_partner(event, room)
 
     def play(self, event: CardsEvent, room: Room) -> None:
         self.__ensure_cards(event)

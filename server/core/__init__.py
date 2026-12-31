@@ -10,6 +10,20 @@ KITTY_SIZE = 8
 DECK_THRESHOLD = 20
 
 
+def game_config_for_players(num_players: int) -> tuple[int, int]:
+    """Return (num_decks, kitty_size) so non-kitty cards divide evenly among players."""
+    configs = {
+        4: (2, 8),
+        5: (2, 8),
+        6: (3, 6),
+        7: (3, 8),
+        8: (4, 8),
+    }
+    if num_players in configs:
+        return configs[num_players]
+    return (max(1, num_players // 2), KITTY_SIZE)
+
+
 class Trump(IntEnum):
     NONE = 0
     SINGLE = 1
