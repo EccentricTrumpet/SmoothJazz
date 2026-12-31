@@ -104,6 +104,40 @@ class Format:
     def cards_in_suit(self, suit: Suit, include_trumps: bool) -> Cards:
         return self.__order.cards_in_suit(self.__cards, suit, include_trumps)
 
+    def find_toss_failure(self, opponent_hands: list[Cards]) -> Single | Pair | Tractor | None:
+        """Validate a leading toss against opponent hands.
+
+        For every unit (tractor, pair, single) in the tossed play, no opponent
+        may hold a matching unit type of strictly higher rank in the same suit.
+        Returns the lowest-ranked failing unit (preferring singles < pairs < tractors)
+        if any unit can be beaten, or None if the toss is valid.
+        """
+        if not self.is_toss or not self.suited:
+            return None
+
+        order = self.__order
+        failing_units: list[Single | Pair | Tractor] = []
+
+        for unit in self.units:
+            for hand in opponent_hands:
+                opp_suit_cards = order.cards_in_suit(hand, self.suit, self.trumps)
+                if len(opp_suit_cards) < unit.length:
+                    continue
+                opp_format = Format(order, opp_suit_cards)
+                matches = unit._matches(opp_format.units, order)
+                # Smaller order.of() means strictly higher rank
+                if any(order.of(m.highest) < order.of(unit.highest) for m in matches):
+                    failing_units.append(unit)
+                    break
+
+        if not failing_units:
+            return None
+
+        # Forced play penalty: smallest unit type first (Single < Pair < Tractor),
+        # then lowest rank (largest order.of())
+        failing_units.sort(key=lambda u: (u.length, -order.of(u.highest)))
+        return failing_units[0]
+
     # Ensure the following play follows the lead format
     def validate_follow(self, played_cards: Cards, hand_cards: Cards) -> None:
         played_dict = {card.id: card for card in played_cards}

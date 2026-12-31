@@ -3,6 +3,10 @@
 
 # Generated deployment files
 server/build
+server/.venv
+server/data
+.playwright-mcp
+*.db
 
 .vscode
 *~

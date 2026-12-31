@@ -139,3 +139,67 @@ class TrickPlayTests(TestCase):
         cards = initialize([SA, S3, S4, S5, S6, S7, S8, S9, ST, SJ, SQ, SK])
         self.assertIsNone(trick.play(self.player(0, cards), cards))
         self.assertEqual(25, trick.score)
+
+    def test_toss_valid_when_no_opponent_beats_any_unit(self) -> None:
+        order = Order(2)
+        order.reset(Suit.HEART)
+        # Lead tosses Ace + Pair of Kings in Spades; opponent only has lower spades
+        lead_cards = initialize([SA, SK, SK])
+        opp_cards = initialize([SQ, SJ, ST, S9])
+        trick = Trick(4, order)
+        lead_player = self.player(0, list(lead_cards))
+        opp_player = self.player(1, opp_cards)
+        trick.play(lead_player, lead_cards, [opp_player])
+        self.assertFalse(trick.toss_failed)
+        self.assertEqual(0, trick.toss_penalty)
+        self.assertEqual(3, len(trick.last_played_cards))
+        self.assertEqual(0, len(lead_player._hand))
+
+    def test_toss_fails_on_beatable_single_forces_lowest_unit(self) -> None:
+        order = Order(2)
+        order.reset(Suit.HEART)
+        # Lead tosses King + 5 in Spades; opponent holds Ace of Spades
+        lead_cards = initialize([SK, S5])
+        opp_cards = initialize([SA, S3])
+        trick = Trick(4, order)
+        lead_player = self.player(0, list(lead_cards))
+        opp_player = self.player(1, opp_cards)
+        trick.play(lead_player, lead_cards, [opp_player])
+        self.assertTrue(trick.toss_failed)
+        self.assertEqual(Trick.TOSS_PENALTY_POINTS, trick.toss_penalty)
+        # Forced to play the lowest failing single (S5), keeping SK in hand
+        self.assertEqual(1, len(trick.last_played_cards))
+        self.assertEqual(5, trick.last_played_cards[0].rank)
+        self.assertEqual(1, len(lead_player._hand))
+        self.assertEqual(13, lead_player._hand[0].rank)
+
+    def test_toss_fails_on_beatable_pair_forces_pair(self) -> None:
+        order = Order(2)
+        order.reset(Suit.HEART)
+        # Lead tosses Ace + Pair of Queens; opponent holds Pair of Kings
+        lead_cards = initialize([SA, SQ, SQ])
+        opp_cards = initialize([SK, SK, S3])
+        trick = Trick(4, order)
+        lead_player = self.player(0, list(lead_cards))
+        opp_player = self.player(1, opp_cards)
+        trick.play(lead_player, lead_cards, [opp_player])
+        self.assertTrue(trick.toss_failed)
+        # Ace is unbeatable, Queen pair is beatable -> forced to play Queen pair
+        self.assertEqual(2, len(trick.last_played_cards))
+        self.assertTrue(all(c.rank == 12 for c in trick.last_played_cards))
+        self.assertEqual(1, len(lead_player._hand))
+        self.assertEqual(1, lead_player._hand[0].rank)
+
+    def test_toss_fails_on_beatable_tractor(self) -> None:
+        order = Order(2)
+        order.reset(Suit.HEART)
+        # Lead tosses Ace + 55-66 tractor; opponent holds 77-88 tractor
+        lead_cards = initialize([SA, S5, S5, S6, S6])
+        opp_cards = initialize([S7, S7, S8, S8])
+        trick = Trick(4, order)
+        lead_player = self.player(0, list(lead_cards))
+        opp_player = self.player(1, opp_cards)
+        trick.play(lead_player, lead_cards, [opp_player])
+        self.assertTrue(trick.toss_failed)
+        self.assertEqual(4, len(trick.last_played_cards))
+        self.assertEqual(1, len(lead_player._hand))

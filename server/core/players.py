@@ -49,3 +49,6 @@ class Players:
 
     def defenders(self) -> list[int]:
         return [player.pid for player in self.__players.values() if player.defender]
+
+    def all(self) -> list[Player]:
+        return list(self.__players.values())
