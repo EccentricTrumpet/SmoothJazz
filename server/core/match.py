@@ -151,3 +151,52 @@ class Match:
                 options=self.__settings.json(),
             )
             self.__games.append(new_game)
+
+    @property
+    def id(self) -> int:
+        return self.__id
+
+    @property
+    def phase(self) -> MatchPhase:
+        return self.__phase
+
+    def to_dict(self) -> dict:
+        return {
+            "id": self.__id,
+            "settings": self.__settings.json(),
+            "phase": int(self.__phase),
+            "players": [
+                {
+                    "pid": p.pid,
+                    "name": p.name,
+                    "level": p.level,
+                    "defender": p.defender,
+                    "hand": [c.json() for c in p._hand],
+                }
+                for p in self.players.all()
+            ],
+            "games": [g.to_dict() for g in self.__games[-1:]],
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict) -> "Match":
+        from abstractions import Card, Suit
+        from core import Player
+
+        match = cls(int(data["id"]), MatchSettings(data.get("settings", {})))
+        match.__phase = MatchPhase(int(data.get("phase", 0)))
+        restored_players: list[Player] = []
+        for pdata in data.get("players", []):
+            player = Player(int(pdata["pid"]), str(pdata["name"]), "")
+            player.level = int(pdata.get("level", 2))
+            player.defender = bool(pdata.get("defender", False))
+            player._hand = [
+                Card(int(c["id"]), Suit(c["suit"]), int(c["rank"]))
+                for c in pdata.get("hand", [])
+            ]
+            restored_players.append(player)
+        match.players = Players(restored_players)
+        match.__games = [
+            Game.from_dict(g, match.players) for g in data.get("games", [])
+        ]
+        return match

@@ -1,3 +1,4 @@
+import logging
 from itertools import count
 from typing import Callable, Iterator
 
@@ -11,20 +12,38 @@ from abstractions import (
     Room,
 )
 from core.match import Match, MatchResponse, MatchSettings
+from services.store import MatchStore
 
 
 class MatchService:
     type EventCall[T: Event] = Callable[[T, Room], None]
     type Room_ = Room | None
 
-    def __init__(self) -> None:
-        # Monotonically increasing ids
-        self.__match_id: Iterator[int] = count()
+    def __init__(self, store: MatchStore | None = None) -> None:
+        self.__store = store if store is not None else MatchStore()
         self.__matches: dict[int, Match] = dict()
+        next_id = 0
+
+        for data in self.__store.load_all():
+            try:
+                match = Match.from_dict(data)
+                self.__matches[match.id] = match
+                next_id = max(next_id, match.id + 1)
+            except Exception as exc:
+                logging.warning("Skipping corrupt match snapshot: %s", exc)
+
+        # Monotonically increasing ids
+        self.__match_id: Iterator[int] = count(next_id)
+
+    def _persist(self, match: Match) -> None:
+        if self.__store is not None:
+            self.__store.save(match.id, match.to_dict())
 
     def _try[T: Event](self, event: T, room: Room, call: EventCall[T]) -> Room_:
         try:
             call(event, room)
+            if event.match_id in self.__matches:
+                self._persist(self.__matches[event.match_id])
         except PlayerError as error:
             room.reply("error", error)
         return room
@@ -41,11 +60,21 @@ class MatchService:
         match_id = next(self.__match_id)
         new_match = Match(match_id, MatchSettings(json))
         self.__matches[match_id] = new_match
+        self._persist(new_match)
         return new_match.response()
 
     def get(self, match_id: int) -> MatchResponse | None:
         if match_id in self.__matches:
             return self.__matches[match_id].response()
+
+    def list_matches(self) -> list[dict]:
+        return [
+            {
+                **match.response().json(),
+                "phase": int(match.phase),
+            }
+            for match in self.__matches.values()
+        ]
 
     def join(self, event: JoinEvent) -> Room_:
         if event.match_id in self.__matches:

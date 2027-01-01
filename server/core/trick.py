@@ -17,6 +17,7 @@ class Trick:
 
         # Protected for testing
         self._plays: dict[int, Format] = {}
+        self._play_cards: dict[int, Cards] = {}
 
         # Public
         self.score = 0
@@ -118,6 +119,7 @@ class Trick:
         # Update states
         self.score += sum([c.points for c in actual_cards])
         self._plays[player.pid] = format
+        self._play_cards[player.pid] = list(actual_cards)
 
         # Update lead player id, if needed
         if self.__lead_pid == -1:
@@ -136,3 +138,32 @@ class Trick:
             elif format.beats(winner):
                 print("Winning play")
                 self.winner_pid = player.pid
+
+    def to_dict(self) -> dict:
+        return {
+            "numPlayers": self.__num_players,
+            "leadPid": self.__lead_pid,
+            "winnerPid": self.winner_pid,
+            "score": self.score,
+            "plays": {
+                str(pid): [c.json() for c in cards]
+                for pid, cards in self._play_cards.items()
+            },
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict, order: Order) -> "Trick":
+        from abstractions import Card
+
+        trick = cls(int(data["numPlayers"]), order)
+        trick.__lead_pid = int(data["leadPid"])
+        trick.winner_pid = int(data["winnerPid"])
+        trick.score = int(data["score"])
+        for pid_str, raw_cards in data.get("plays", {}).items():
+            pid = int(pid_str)
+            cards = [
+                Card(int(c["id"]), Suit(c["suit"]), int(c["rank"])) for c in raw_cards
+            ]
+            trick._play_cards[pid] = cards
+            trick._plays[pid] = Format(order, cards)
+        return trick

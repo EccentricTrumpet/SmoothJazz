@@ -424,3 +424,73 @@ class Game:
         if self.__players[pid].level < LEVELS[-1]:
             self.__ready_pids.add(pid)
         return len(self.__ready_pids) == len(self.__players)
+
+    def to_dict(self) -> dict:
+        return {
+            "options": self._options,
+            "bidTeam": self.__bid_team,
+            "kittyPid": self._kitty_pid,
+            "activePid": self._active_pid,
+            "score": self._score,
+            "kitty": [c.json() for c in self._kitty],
+            "deck": [c.json() for c in self._deck],
+            "tricks": [t.to_dict() for t in self._tricks],
+            "decks": self.__decks,
+            "kittySize": self._kitty_size,
+            "bidderPid": self.__bidder_pid,
+            "trump": int(self.__trump),
+            "trumpSuit": str(self.__order.trump_suit),
+            "trumpRank": self.__order.trump_rank,
+            "readyPids": list(self.__ready_pids),
+            "calledCards": self._called_cards,
+            "phase": int(self.phase),
+            "nextPid": self.next_pid,
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict, players: Players) -> "Game":
+        game = cls.__new__(cls)
+        game._Game__players = players
+        game._Game__bid_team = bool(data.get("bidTeam", False))
+        game._options = dict(data.get("options", {}))
+        game._auto_deal = bool(game._options.get("autoDeal", False))
+        game._chao_di = bool(game._options.get("chaoDi", False))
+        game._no_trump_crossing = bool(game._options.get("noTrumpCrossing", True))
+        game._points_threshold = int(
+            game._options.get("pointsThreshold", DECK_THRESHOLD)
+        )
+        game._min_points = int(game._options.get("minPoints", 0))
+        game._kitty_multiplier = str(
+            game._options.get("kittyMultiplier", "exponential")
+        )
+        game._fluid_partnerships = (
+            bool(game._options.get("fluidPartnerships", False))
+            or len(players) % 2 == 1
+        )
+        game._kitty_pid = int(data["kittyPid"])
+        game._active_pid = int(data["activePid"])
+        game._score = int(data["score"])
+        game._kitty = [
+            Card(int(c["id"]), Suit(c["suit"]), int(c["rank"]))
+            for c in data.get("kitty", [])
+        ]
+        game._deck = [
+            Card(int(c["id"]), Suit(c["suit"]), int(c["rank"]))
+            for c in data.get("deck", [])
+        ]
+        game._Game__decks = int(data.get("decks", max(1, len(players) // 2)))
+        game._kitty_size = int(data.get("kittySize", 8))
+        game._Game__bidder_pid = int(data.get("bidderPid", -1))
+        game._Game__trump = Trump(int(data.get("trump", 0)))
+        trump_rank = int(data.get("trumpRank", 2))
+        order = Order(14 if trump_rank == 1 else trump_rank)
+        order.reset(Suit(data.get("trumpSuit", str(Suit.JOKER))))
+        game._Game__order = order
+        game._tricks = [
+            Trick.from_dict(t, order) for t in data.get("tricks", [])
+        ]
+        game._Game__ready_pids = set(int(p) for p in data.get("readyPids", []))
+        game._called_cards = list(data.get("calledCards", []))
+        game.phase = GamePhase(int(data.get("phase", 0)))
+        game.next_pid = int(data.get("nextPid", -1))
+        return game

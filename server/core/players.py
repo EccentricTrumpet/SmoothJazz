@@ -7,7 +7,8 @@ from core import Player
 class Players:
     def __init__(self, players: list[Player] | None = None) -> None:
         # Monotonically increasing ids
-        self.__player_ids: Iterator[int] = count()
+        start_id = (max(p.pid for p in players) + 1) if players else 0
+        self.__player_ids: Iterator[int] = count(start_id)
         self.__players = {} if players is None else {p.pid: p for p in players}
 
     def __len__(self) -> int:
