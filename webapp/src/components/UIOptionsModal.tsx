@@ -132,6 +132,17 @@ export const UIOptionsModal: FC<UIOptionsModalProps> = ({
             : "Auto-Hint (auto-select suggested cards — just click Play)"}
         </label>
 
+        <label htmlFor="ui-sound">
+          <input
+            type="checkbox"
+            role="switch"
+            id="ui-sound"
+            checked={options.soundEnabled}
+            onChange={(e) => update("soundEnabled", e.target.checked)}
+          />
+          {isZh ? "游戏音效 (Sound Effects)" : "Sound effects"}
+        </label>
+
         <button type="button" className="sj-action-btn" style={{ width: "100%", marginTop: 8 }} onClick={onClose}>
           {isZh ? "完成" : "Done"}
         </button>

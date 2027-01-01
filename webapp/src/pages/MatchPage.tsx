@@ -24,6 +24,7 @@ import {
   suggestKittyWithReason,
   suggestPlayWithReason,
 } from "../utils/playSuggestion";
+import { playGameSound } from "../utils/sound";
 import { getBasePath, socketConfig } from "../utils/basePath";
 import {
   getAnimationDuration,
@@ -65,6 +66,22 @@ interface CompletedTrickSlot {
   pid: number;
   name: string;
   cards: Card[];
+}
+
+interface RoundSummaryData {
+  defendersWon: boolean;
+  baseScore: number;
+  finalScore: number;
+  kittyBonus: number;
+  kittyHolderName: string;
+  kittyCards: Card[];
+  levelChanges: {
+    pid: number;
+    name: string;
+    prevLevel: number;
+    nextLevel: number;
+    isDefender: boolean;
+  }[];
 }
 
 export default function MatchPage() {
@@ -118,6 +135,7 @@ export default function MatchPage() {
   const [copiedInvite, setCopiedInvite] = useState(false);
   const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
   const [hintReason, setHintReason] = useState<HintReasonKey | null>(null);
+  const [roundSummary, setRoundSummary] = useState<RoundSummaryData | null>(null);
 
   // Countdown tick for turn action timer
   useEffect(() => {
@@ -358,6 +376,8 @@ export default function MatchPage() {
       setPlayers(prev => prev.map(player => player.update({ hand: [], play: [] })));
       setTrickHistory([]);
       setLastCompletedTrick([]);
+      setRoundSummary(null);
+      setHintReason(null);
       setBoard(prev => {
         latestTrump = new TrumpState(update.cards, update.rank, Suit.Joker);
         return prev.update({
@@ -400,6 +420,7 @@ export default function MatchPage() {
 
     socket.on("bid", (obj) => {
       const update = new CardsUpdate(obj);
+      playGameSound("bid");
       playCards(update, "bid");
       withdrawPlaying(update.pid);
       setBoard(prev => {
@@ -448,6 +469,7 @@ export default function MatchPage() {
       const update = new CardsUpdate(obj);
       enqueuePlayAction(async (gen) => {
         playCards(update);
+        playGameSound(update.score !== undefined ? "trick" : "card");
 
         if (update.score === undefined) {
           setBoard(prev => prev.update({ activePID: update.nextPID }));
@@ -461,31 +483,54 @@ export default function MatchPage() {
       const update = new EndUpdate(obj);
       enqueuePlayAction(async (gen) => {
         playCards(update.play);
+        playGameSound("trick");
         await cleanupTrickAsync(gen, update.play.score);
         if (gen !== queueGeneration) return;
         await new Promise(f => setTimeout(f, 850));
         if (gen !== queueGeneration) return;
 
+        playGameSound("roundEnd");
         const kittyCards = toCardDict(update.kitty.cards);
+        const baseScore = update.play.score ?? 0;
+        const finalScore = update.kitty.score ?? baseScore;
         setBoard(prev => {
           prev.kitty.forEach(card => card.update(kittyCards.get(card.id)));
-          setPlayers(prevPlayers => prevPlayers.map(player => {
-            if (player.pid === update.kitty.pid) {
-              const pName = prevPlayers.find(p => p.pid === update.kitty.pid)?.name;
-              addLog(`${pName}'s kitty: ${update.kitty.cards.map(c => c.toString()).join(", ")}`);
-              addLog(`${prev.defenders.includes(update.kitty.nextPID!) ? "Defenders" : "Attackers"} won (score: ${update.kitty.score})`);
-            }
-            return player.update({
-              level: update.levels.get(player.pid),
-              play: player.pid === update.kitty.pid ? prev.kitty : player.play
+          const defendersWon = prev.defenders.includes(update.kitty.nextPID!);
+          setPlayers(prevPlayers => {
+            const holderName =
+              prevPlayers.find(p => p.pid === update.kitty.pid)?.name || "";
+            setRoundSummary({
+              defendersWon,
+              baseScore,
+              finalScore,
+              kittyBonus: Math.max(0, finalScore - baseScore),
+              kittyHolderName: holderName,
+              kittyCards: update.kitty.cards,
+              levelChanges: prevPlayers.map(p => ({
+                pid: p.pid,
+                name: p.name,
+                prevLevel: p.level,
+                nextLevel: update.levels.get(p.pid) ?? p.level,
+                isDefender: prev.defenders.includes(p.pid),
+              })),
             });
-          }));
+            return prevPlayers.map(player => {
+              if (player.pid === update.kitty.pid) {
+                addLog(`${holderName}'s kitty: ${update.kitty.cards.map(c => c.toString()).join(", ")}`);
+                addLog(`${defendersWon ? "Defenders" : "Attackers"} won (score: ${finalScore})`);
+              }
+              return player.update({
+                level: update.levels.get(player.pid),
+                play: player.pid === update.kitty.pid ? prev.kitty : player.play
+              });
+            });
+          });
 
           return prev.update({
             kitty: [],
             activePID: update.kitty.nextPID,
             game: GamePhase.End,
-            score: update.kitty.score,
+            score: finalScore,
           });
         });
       });
@@ -852,6 +897,19 @@ export default function MatchPage() {
     applyHint,
   ]);
 
+  // Subtle turn chime when it becomes your turn to play
+  const prevTurnRef = useRef(false);
+  useEffect(() => {
+    const activeTurn =
+      board.match === MatchPhase.Started &&
+      (board.game === GamePhase.Play || board.game === GamePhase.Kitty) &&
+      isMyTurn;
+    if (activeTurn && !prevTurnRef.current) {
+      playGameSound("turn");
+    }
+    prevTurnRef.current = activeTurn;
+  }, [board.match, board.game, isMyTurn]);
+
   // Keyboard shortcut: press Enter on laptop/desktop to submit selected cards
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -1115,6 +1173,17 @@ export default function MatchPage() {
               💡 {!isMobile ? tr("autoSuggestShort") : ""}
             </button>
           )}
+          <button
+            type="button"
+            className="sj-icon-btn"
+            data-testid="sound-toggle"
+            aria-label={tr("soundEffects")}
+            aria-pressed={uiOptions.soundEnabled}
+            onClick={() => setUiOptions({ ...uiOptions, soundEnabled: !uiOptions.soundEnabled })}
+            title={tr("soundEffects")}
+          >
+            {uiOptions.soundEnabled ? "🔊" : "🔇"}
+          </button>
           <button type="button" className="sj-icon-btn" onClick={() => setShowOptionsModal(true)} aria-label={tr("options")}>
             ⚙
           </button>
@@ -1209,10 +1278,11 @@ export default function MatchPage() {
                   <div className="sj-deck-area">
                     <div
                       className="sj-deck-stack"
-                      onClick={() => control.draw()}
+                      style={{ cursor: isMyTurn ? "pointer" : "default" }}
+                      onClick={() => { if (isMyTurn) control.draw(); }}
                       role="button"
-                      tabIndex={0}
-                      onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") control.draw(); }}
+                      tabIndex={isMyTurn ? 0 : -1}
+                      onKeyDown={(e) => { if (isMyTurn && (e.key === "Enter" || e.key === " ")) control.draw(); }}
                       data-testid="deck-pile"
                     >
                       <PlayingCard
@@ -1225,9 +1295,11 @@ export default function MatchPage() {
                         lang={lang}
                         className="sj-card-img"
                       />
-                      <span className="sj-pill sj-pill-accent">
+                      <span className={`sj-pill ${isMyTurn ? "sj-pill-accent" : ""}`}>
                         {board.deck.length <= kittySize
-                          ? `${tr("tapClaimKitty")} (${board.deck.length})`
+                          ? isMyTurn
+                            ? `${tr("tapClaimKitty")} (${board.deck.length})`
+                            : `${tr("waitingClaimKitty")} ${kittyPlayer?.name || ""} ${tr("toClaimKitty")} (${board.deck.length})`
                           : `${tr("tapDrawCard")} (${board.deck.length})`}
                       </span>
                     </div>
@@ -1438,6 +1510,83 @@ export default function MatchPage() {
         </section>
       )}
 
+      {/* End-of-Round Score & Kitty Reveal Summary Modal */}
+      {roundSummary && board.game === GamePhase.End && (
+        <div className="sj-modal-backdrop" onClick={() => setRoundSummary(null)}>
+          <div className="sj-modal" onClick={(e) => e.stopPropagation()} data-testid="round-summary-modal">
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
+              <h3 style={{ margin: 0 }}>
+                {roundSummary.defendersWon ? `🛡️ ${tr("defendersHeld")}` : `🗡️ ${tr("attackersWon")}`}
+              </h3>
+              <button type="button" className="sj-icon-btn" onClick={() => setRoundSummary(null)}>✕</button>
+            </div>
+
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 12 }}>
+              <span className="sj-pill">{tr("baseScore")}: {roundSummary.baseScore}</span>
+              {roundSummary.kittyBonus > 0 && (
+                <span className="sj-kitty-pill">
+                  🐱 {tr("kittyBonus")}: +{roundSummary.kittyBonus}
+                </span>
+              )}
+              <span className="sj-pill sj-pill-accent">
+                {tr("finalScore")}: {roundSummary.finalScore}/{attackerGoal}
+              </span>
+            </div>
+
+            <h4 style={{ margin: "8px 0 6px", fontSize: "0.92rem" }}>
+              🐱 {tr("revealedKitty")} ({roundSummary.kittyHolderName})
+            </h4>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 6, justifyContent: "center", marginBottom: 14 }}>
+              {roundSummary.kittyCards.map(c => (
+                <PlayingCard
+                  key={c.id}
+                  suit={c.suit}
+                  rank={c.rank}
+                  width={Math.min(trickCardW, 64)}
+                  height={Math.round(Math.min(trickCardW, 64) * 1.4)}
+                  isTrump={effectiveSuitOf(c, board.trump) === "TRUMP"}
+                  trumpBadgeChar={tr("trumpBadgeChar")}
+                  fourColor={fourColorDeck}
+                  backStyle={uiOptions.cardBack}
+                  lang={lang}
+                  className="sj-card-img"
+                />
+              ))}
+            </div>
+
+            <h4 style={{ margin: "8px 0 6px", fontSize: "0.92rem" }}>{tr("levelUpdates")}</h4>
+            <ul style={{ listStyle: "none", padding: 0, margin: "0 0 14px", fontSize: "0.88rem" }}>
+              {roundSummary.levelChanges.map(lc => {
+                const delta = lc.nextLevel - lc.prevLevel;
+                return (
+                  <li key={lc.pid} style={{ display: "flex", justifyContent: "space-between", padding: "3px 0" }}>
+                    <span>
+                      {lc.isDefender ? "🛡️" : "🗡️"} <strong>{lc.name}</strong>
+                    </span>
+                    <span>
+                      {tr("lv")}{rankLabel(lc.prevLevel)} → {tr("lv")}{rankLabel(lc.nextLevel)}
+                      {delta > 0 ? ` (+${delta})` : ""}
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+
+            <button
+              type="button"
+              className="sj-action-btn accent"
+              style={{ width: "100%" }}
+              onClick={() => {
+                setRoundSummary(null);
+                control.next();
+              }}
+            >
+              {tr("nextGame")}
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Kitty Modal */}
       {showKittyModal && (
         <div className="sj-modal-backdrop" onClick={() => setShowKittyModal(false)}>
@@ -1454,7 +1603,7 @@ export default function MatchPage() {
                   rank={c.rank}
                   width={trickCardW}
                   height={trickCardH}
-                  isTrump={board.trump.isTrump(c)}
+                  isTrump={effectiveSuitOf(c, board.trump) === "TRUMP"}
                   trumpBadgeChar={tr("trumpBadgeChar")}
                   fourColor={fourColorDeck}
                   backStyle={uiOptions.cardBack}
