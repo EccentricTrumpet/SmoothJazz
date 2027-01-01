@@ -14,6 +14,7 @@ export class CookieState {
     fluidPartnerships: boolean;
     turnTimeout: number;
     aiCount: number;
+    aiDifficulty: "easy" | "medium" | "hard";
     cardCounting: CardCountingOptions;
 
     constructor(jsonObj?: {
@@ -30,6 +31,7 @@ export class CookieState {
         fluidPartnerships?: boolean,
         turnTimeout?: number,
         aiCount?: number,
+        aiDifficulty?: "easy" | "medium" | "hard",
         cardCounting?: Partial<CardCountingOptions>,
     }) {
         this.name = jsonObj?.name || "";
@@ -45,6 +47,7 @@ export class CookieState {
         this.fluidPartnerships = jsonObj?.fluidPartnerships ?? false;
         this.turnTimeout = jsonObj?.turnTimeout ?? 0;
         this.aiCount = jsonObj?.aiCount ?? 0;
+        this.aiDifficulty = jsonObj?.aiDifficulty || "medium";
         this.cardCounting = { ...DEFAULT_CARD_COUNTING, ...(jsonObj?.cardCounting || {}) };
     }
 }

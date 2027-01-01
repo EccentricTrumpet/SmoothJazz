@@ -1007,6 +1007,16 @@ export default function MatchPage() {
                   🐱 {tr("kitty")}: {kittyPlayer.name}
                 </span>
               )}
+              {!isMobile && match.settings.aiCount > 0 && (
+                <span className="sj-pill" data-testid="hud-ai-difficulty">
+                  🤖{" "}
+                  {match.settings.aiDifficulty === "easy"
+                    ? tr("aiEasyShort")
+                    : match.settings.aiDifficulty === "hard"
+                    ? tr("aiHardShort")
+                    : tr("aiMediumShort")}
+                </span>
+              )}
               {board.deck.length > 0 && (
                 <span className="sj-pill">{tr("deck")}: {board.deck.length}</span>
               )}

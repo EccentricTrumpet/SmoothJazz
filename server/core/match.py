@@ -34,6 +34,10 @@ class MatchSettings:
         )
         self.turn_timeout = max(0, int(json.get("turnTimeout", 0)))
         self.ai_count = max(0, min(self.seats - 1, int(json.get("aiCount", 0))))
+        raw_diff = str(json.get("aiDifficulty", "medium")).lower()
+        self.ai_difficulty = (
+            raw_diff if raw_diff in ("easy", "medium", "hard") else "medium"
+        )
         raw_cc = json.get("cardCounting") or {}
         self.card_counting = {
             "voidSuits": bool(raw_cc.get("voidSuits", False)),
@@ -56,6 +60,7 @@ class MatchSettings:
             "fluidPartnerships": self.fluid_partnerships,
             "turnTimeout": self.turn_timeout,
             "aiCount": self.ai_count,
+            "aiDifficulty": self.ai_difficulty,
             "cardCounting": self.card_counting,
         }
 
