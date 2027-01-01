@@ -1,6 +1,8 @@
 import { motion, PanInfo } from "framer-motion";
 import { FC, useRef, useState } from "react";
 import { CardState, TrumpState } from "../abstractions/states";
+import { CardBackStyle, Language } from "../utils/uiOptions";
+import { PlayingCard } from "./PlayingCard";
 
 interface ResponsiveHandProps {
   cards: CardState[];
@@ -16,6 +18,8 @@ interface ResponsiveHandProps {
   fanOut?: boolean;
   dockZoom?: boolean;
   trumpBadgeChar?: string;
+  backStyle?: CardBackStyle;
+  lang?: Language;
 }
 
 export const ResponsiveHand: FC<ResponsiveHandProps> = ({
@@ -28,10 +32,12 @@ export const ResponsiveHand: FC<ResponsiveHandProps> = ({
   onDragActiveChange,
   canDragPlay = false,
   animationDuration = 0.16,
-  highContrast = false,
+  highContrast = true,
   fanOut = true,
   dockZoom = true,
   trumpBadgeChar = "★",
+  backStyle = "red",
+  lang = "en",
 }) => {
   const [hoveredKey, setHoveredKey] = useState<{ row: number; idx: number } | null>(null);
   const didDragRef = useRef(false);
@@ -74,9 +80,10 @@ export const ResponsiveHand: FC<ResponsiveHandProps> = ({
     cardHeight = Math.min(Math.round(widthTarget * 1.4), Math.max(98, maxCardH));
     cardWidth = Math.round(cardHeight / 1.4);
   } else {
-    cardWidth = Math.min(118, Math.max(94, Math.floor(viewportWidth * 0.086)));
-    const maxCardH = Math.floor(viewportHeight * (rows.length > 1 ? 0.17 : 0.22));
-    cardHeight = Math.min(Math.round(cardWidth * 1.4), Math.max(118, maxCardH));
+    cardWidth = Math.min(118, Math.max(90, Math.floor(viewportWidth * 0.086)));
+    const heightRatio = rows.length > 1 ? 0.165 : viewportHeight < 700 ? 0.195 : 0.22;
+    const maxCardH = Math.floor(viewportHeight * heightRatio);
+    cardHeight = Math.min(Math.round(cardWidth * 1.4), Math.max(106, maxCardH));
     cardWidth = Math.round(cardHeight / 1.4);
   }
 
@@ -185,21 +192,18 @@ export const ResponsiveHand: FC<ResponsiveHandProps> = ({
                 onPick(card);
               }}
             >
-              <img
+              <PlayingCard
+                suit={card.suit}
+                rank={card.rank}
+                width={cardWidth}
+                height={cardHeight}
+                isTrump={isTrumpCard}
+                trumpBadgeChar={trumpBadgeChar}
+                fourColor={highContrast}
+                backStyle={backStyle}
+                lang={lang}
                 className="sj-card-img"
-                style={{
-                  width: cardWidth,
-                  height: cardHeight,
-                  filter: highContrast ? "contrast(1.18) saturate(1.15)" : undefined,
-                }}
-                src={require(`../assets/${card.png()}`)}
-                alt={card.card().toString()}
               />
-              {isTrumpCard && (
-                <span className="sj-trump-tag" aria-hidden="true">
-                  {trumpBadgeChar}
-                </span>
-              )}
             </motion.button>
           );
         })}

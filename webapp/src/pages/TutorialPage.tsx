@@ -1,5 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
+import { Suit } from "../abstractions/enums";
+import { PlayingCard } from "../components";
 import { useUIOptions } from "../utils/UIOptionsContext";
 
 interface TutorialCard {
@@ -133,8 +135,9 @@ const SCENARIOS: Scenario[] = [
 ];
 
 export default function TutorialPage() {
-  const { lang, toggleLanguage } = useUIOptions();
+  const { lang, toggleLanguage, options } = useUIOptions();
   const isZh = lang === "zh";
+  const fourColor = options.deckStyle === "high-contrast";
   const [tab, setTab] = useState<"interactive" | "guide">("interactive");
   const [step, setStep] = useState(0);
   const [selected, setSelected] = useState<string[]>([]);
@@ -240,11 +243,15 @@ export default function TutorialPage() {
                     transition: "transform 0.15s",
                   }}
                 >
-                  <img
+                  <PlayingCard
+                    suit={c.asset[0] as Suit}
+                    rank={Number(c.asset.slice(1, -4))}
+                    width={92}
+                    height={128}
+                    fourColor={fourColor}
+                    backStyle={options.cardBack}
+                    lang={lang}
                     className="sj-card-img"
-                    style={{ width: 92, height: 128 }}
-                    src={require(`../assets/${c.asset}`)}
-                    alt={c.label}
                   />
                 </button>
               );

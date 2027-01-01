@@ -92,8 +92,8 @@ export const UIOptionsModal: FC<UIOptionsModalProps> = ({
             value={options.deckStyle}
             onChange={(e) => update("deckStyle", e.target.value as DeckStyle)}
           >
-            <option value="classic">{isZh ? "经典风格 (Classic)" : "Classic"}</option>
-            <option value="high-contrast">{isZh ? "高对比度大字 (High Contrast)" : "High Contrast"}</option>
+            <option value="high-contrast">{isZh ? "四色大字牌 (推荐 · 4-Color)" : "4-Color Jumbo (Recommended)"}</option>
+            <option value="classic">{isZh ? "经典红黑牌 (Classic 2-Color)" : "Classic 2-Color Jumbo"}</option>
           </select>
         </label>
 

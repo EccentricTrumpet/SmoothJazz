@@ -9,7 +9,7 @@ import { BoardState, CardState, ErrorState, PlayerState, TrumpState } from "../a
 import {
   CardsUpdate, EndUpdate, ErrorUpdate, MatchUpdate, PlayerUpdate, StartUpdate, TeamUpdate
 } from "../abstractions/updates";
-import { CardCounterModal, Error, ResponsiveHand, UIOptionsModal } from "../components";
+import { CardCounterModal, Error, PlayingCard, ResponsiveHand, UIOptionsModal } from "../components";
 import { STATUS_CODES } from "../Constants";
 import {
   computeCardCounter,
@@ -21,7 +21,6 @@ import { perfMonitor } from "../utils/perf";
 import { getBasePath, socketConfig } from "../utils/basePath";
 import {
   getAnimationDuration,
-  getCardBackFilter,
   getTrickCleanupDelay,
   loadUIOptions,
 } from "../utils/uiOptions";
@@ -634,8 +633,7 @@ export default function MatchPage() {
   };
 
   const animDuration = getAnimationDuration(uiOptions.animationSpeed);
-  const backFilter = getCardBackFilter(uiOptions.cardBack);
-  const highContrast = uiOptions.deckStyle === "high-contrast";
+  const fourColorDeck = uiOptions.deckStyle === "high-contrast";
 
   const decksCount = Math.max(2, Math.floor((match.settings.seats + 1) / 2));
   const attackerGoal = 2 * (match.settings.pointsThreshold || 20) * decksCount;
@@ -656,8 +654,17 @@ export default function MatchPage() {
       ? `${tr("noTrump")} (${rankLabel(board.trump.rank || 2)})`
       : `${SUIT_SYMBOL[board.trump.suit]}${rankLabel(board.trump.rank || 2)}`;
 
-  const trickCardW = isMobile ? (viewport.height < 720 ? 44 : 50) : 82;
-  const trickCardH = Math.round(trickCardW * 1.4);
+  // Dynamically scale played trick cards from real measured chrome heights so a full 4-player compass (2 rows) NEVER clips or overlaps
+  const trickCardH = isMobile
+    ? Math.min(72, Math.max(48, Math.floor((Math.max(120, viewport.height - 448) - 6) / 2) - 26))
+    : Math.min(
+        112,
+        Math.max(
+          56,
+          Math.floor((Math.max(120, viewport.height - 372) - 8) / 2) - 30
+        )
+      );
+  const trickCardW = Math.round(trickCardH / 1.4);
 
   const handleDropPlay = (draggedCard: CardState) => {
     if (!selfPlayer) return;
@@ -776,16 +783,21 @@ export default function MatchPage() {
         </span>
         <div className="sj-trick-cards">
           {p.play.map((card, i) => (
-            <img
+            <PlayingCard
               key={card.id}
+              suit={card.suit}
+              rank={card.rank}
+              width={trickCardW}
+              height={trickCardH}
+              isTrump={board.trump.isTrump(card)}
+              trumpBadgeChar={tr("trumpBadgeChar")}
+              fourColor={fourColorDeck}
+              backStyle={uiOptions.cardBack}
+              lang={lang}
               className="sj-card-img"
               style={{
-                width: trickCardW,
-                height: trickCardH,
                 marginLeft: i === 0 ? 0 : -Math.round(trickCardW * 0.54),
               }}
-              src={require(`../assets/${card.png()}`)}
-              alt={card.card().toString()}
             />
           ))}
         </div>
@@ -964,11 +976,15 @@ export default function MatchPage() {
                       onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") control.draw(); }}
                       data-testid="deck-pile"
                     >
-                      <img
+                      <PlayingCard
+                        suit={Suit.Unknown}
+                        rank={0}
+                        width={trickCardW}
+                        height={trickCardH}
+                        faceDown
+                        backStyle={uiOptions.cardBack}
+                        lang={lang}
                         className="sj-card-img"
-                        style={{ width: trickCardW, height: trickCardH, filter: backFilter }}
-                        src={require(`../assets/${board.options.back}`)}
-                        alt="Deck"
                       />
                       <span className="sj-pill sj-pill-accent">
                         {board.deck.length <= kittySize
@@ -979,7 +995,7 @@ export default function MatchPage() {
                   </div>
                 )}
 
-                {board.game === GamePhase.Draw && board.deck.length <= kittySize && (
+                {board.game === GamePhase.Draw && board.deck.length <= kittySize && !isMobile && (
                   <div className="sj-pill" style={{ opacity: 0.9, whiteSpace: "normal", textAlign: "center" }}>
                     {tr("bidWindowHint")}
                   </div>
@@ -1056,10 +1072,12 @@ export default function MatchPage() {
               onDragActiveChange={setDragPlayActive}
               canDragPlay={canDragPlay}
               animationDuration={animDuration}
-              highContrast={highContrast}
+              highContrast={fourColorDeck}
               fanOut={uiOptions.fanOut}
               dockZoom={uiOptions.dockZoom}
               trumpBadgeChar={tr("trumpBadgeChar")}
+              backStyle={uiOptions.cardBack}
+              lang={lang}
             />
           )}
 
@@ -1165,12 +1183,18 @@ export default function MatchPage() {
             </div>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 8, justifyContent: "center", marginTop: 14 }}>
               {board.kitty.map(c => (
-                <img
+                <PlayingCard
                   key={c.id}
+                  suit={c.suit}
+                  rank={c.rank}
+                  width={trickCardW}
+                  height={trickCardH}
+                  isTrump={board.trump.isTrump(c)}
+                  trumpBadgeChar={tr("trumpBadgeChar")}
+                  fourColor={fourColorDeck}
+                  backStyle={uiOptions.cardBack}
+                  lang={lang}
                   className="sj-card-img"
-                  style={{ width: trickCardW, height: trickCardH }}
-                  src={require(`../assets/${c.png()}`)}
-                  alt={c.card().toString()}
                 />
               ))}
             </div>
@@ -1195,16 +1219,19 @@ export default function MatchPage() {
                     <span className="sj-trick-label">{slot.name}</span>
                     <div className="sj-trick-cards">
                       {slot.cards.map((card, i) => (
-                        <img
+                        <PlayingCard
                           key={card.id}
+                          suit={card.suit}
+                          rank={card.rank}
+                          width={trickCardW}
+                          height={trickCardH}
+                          fourColor={fourColorDeck}
+                          backStyle={uiOptions.cardBack}
+                          lang={lang}
                           className="sj-card-img"
                           style={{
-                            width: trickCardW,
-                            height: trickCardH,
                             marginLeft: i === 0 ? 0 : -Math.round(trickCardW * 0.52),
                           }}
-                          src={require(`../assets/${card.suit === Suit.Unknown ? "red.png" : `${card.suit}${card.rank}.png`}`)}
-                          alt={card.toString()}
                         />
                       ))}
                     </div>

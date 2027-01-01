@@ -20,7 +20,7 @@ export const DEFAULT_UI_OPTIONS: UIOptions = {
   language: "en",
   animationSpeed: "normal",
   cardBack: "red",
-  deckStyle: "classic",
+  deckStyle: "high-contrast",
   theme: "dark",
   fanOut: true,
   dockZoom: true,

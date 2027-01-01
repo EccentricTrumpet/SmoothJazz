@@ -309,8 +309,8 @@ html, body, #root {
   min-width: 112px;
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding: 6px 9px;
+  gap: 1px;
+  padding: 5px 9px;
   border-radius: 11px;
   background: var(--sj-panel-bg);
   border: 2px solid var(--sj-panel-border);
@@ -386,26 +386,26 @@ html, body, #root {
   white-space: nowrap;
 }
 
-/* Spatial Compass Trick Slots (Across top, Left/Right middle, Self bottom) */
+/* Spatial Compass Trick Slots (True 2-row diamond: Left/Right flank Across/Self) */
 .sj-trick-compass {
   display: grid;
   grid-template-areas:
-    ". across ."
-    "left center right"
-    ". self .";
+    "left across right"
+    "left self   right";
   grid-template-columns: 1fr auto 1fr;
+  grid-template-rows: auto auto;
   align-items: center;
   justify-items: center;
-  gap: 6px 10px;
+  gap: 6px 18px;
   width: 100%;
-  max-width: 640px;
+  max-width: 760px;
 }
 
 .sj-trick-pos-across { grid-area: across; }
-.sj-trick-pos-left { grid-area: left; justify-self: end; }
-.sj-trick-pos-right { grid-area: right; justify-self: start; }
+.sj-trick-pos-left { grid-area: left; justify-self: end; align-self: center; }
+.sj-trick-pos-right { grid-area: right; justify-self: start; align-self: center; }
 .sj-trick-pos-self { grid-area: self; }
-.sj-trick-pos-center { grid-area: center; }
+.sj-trick-pos-center { grid-area: across; }
 
 .sj-trick-slot.teammate {
   border-color: rgba(56, 189, 248, 0.7);
@@ -441,9 +441,9 @@ html, body, #root {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 3px;
+  gap: 2px;
   background: rgba(0, 0, 0, 0.24);
-  padding: 6px 8px;
+  padding: 4px 7px;
   border-radius: 10px;
   border: 1px solid rgba(255, 255, 255, 0.14);
 }
@@ -548,9 +548,9 @@ html, body, #root {
 
 .sj-card-img {
   display: block;
-  border-radius: 7px;
-  border: 1.5px solid #1e1e1e;
-  background: #ffffff;
+  flex: 0 0 auto;
+  border-radius: 9px;
+  background: transparent;
   box-shadow: var(--sj-card-shadow);
   pointer-events: none;
   user-select: none;
@@ -558,8 +558,7 @@ html, body, #root {
 }
 
 .sj-card-trump .sj-card-img {
-  border-color: #d49617;
-  box-shadow: 0 0 0 1px rgba(245, 185, 66, 0.55), var(--sj-card-shadow);
+  box-shadow: 0 0 0 1.5px rgba(245, 185, 66, 0.7), var(--sj-card-shadow);
 }
 
 .sj-trump-tag {
@@ -725,10 +724,10 @@ html, body, #root {
     padding: 1px 5px;
   }
   .sj-trick-compass {
-    gap: 3px 8px;
+    gap: 4px 6px;
   }
   .sj-trick-slot {
-    padding: 3px 6px;
+    padding: 3px 5px;
   }
   .sj-trick-label {
     font-size: 0.68rem;
@@ -744,5 +743,27 @@ html, body, #root {
     min-height: 44px;
     font-size: 0.94rem !important;
     padding: 8px 12px !important;
+  }
+}
+
+/* Short laptop / desktop viewports (e.g. Chrome with bookmarks + banners) */
+@media (min-width: 768px) and (max-height: 720px) {
+  .sj-table .sj-arena {
+    padding: 4px 10px 2px;
+    gap: 2px;
+  }
+  .sj-seat-badge {
+    padding: 4px 8px;
+    font-size: 0.74rem;
+  }
+  .sj-hand-rows {
+    padding: 12px 0 2px;
+  }
+  .sj-actions {
+    padding-top: 4px;
+  }
+  .sj-action-btn {
+    min-height: 38px;
+    padding: 6px 16px !important;
   }
 }
