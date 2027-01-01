@@ -13,13 +13,13 @@ class MatchNamespace(Namespace):
 
     def __update(self, room: Room | None) -> None:
         for update in room or []:
-            emit(
-                update.name,
-                update.json(),
-                to=update.to,
-                broadcast=update.cast,
-                include_self=update.echo,
-            )
+            kwargs = {
+                "to": update.to,
+                "include_self": update.echo,
+            }
+            if update.skip_sid is not None:
+                kwargs["skip_sid"] = update.skip_sid
+            emit(update.name, update.json(), **kwargs)
 
     def on_connected(self) -> None:
         """event listener when client connects to the server"""

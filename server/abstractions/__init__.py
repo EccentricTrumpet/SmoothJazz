@@ -88,15 +88,31 @@ class Update(ABC):
 
 
 class SocketUpdate:
-    def __init__(self, name: str, to: str, info: Update, cast=False, echo=True) -> None:
+    def __init__(
+        self,
+        name: str,
+        to: str | int,
+        info: Update,
+        cast=False,
+        echo=True,
+        skip_sid: str | None = None,
+        secret_override: bool | None = None,
+    ) -> None:
         self.name = name
         self.to = to
         self.info = info
         self.cast = cast
         self.echo = echo
+        self.skip_sid = skip_sid
+        self.secret_override = secret_override
 
     def json(self) -> dict:
-        return self.info.json(self.cast and not self.echo)
+        is_secret = (
+            self.secret_override
+            if self.secret_override is not None
+            else (self.cast and not self.echo)
+        )
+        return self.info.json(is_secret)
 
 
 class Room(ABC):
@@ -113,9 +129,38 @@ class Room(ABC):
     def has_updates(self) -> bool:
         return len(self.__updates) > 0
 
-    # Send a private update to the player
+    # Send a private update to the triggering player
     def reply(self, name: str, update: Update) -> None:
         self.__updates.append(SocketUpdate(name, self.__sid, update))
+
+    # Send a private update to a specific player sid
+    def send_to(self, name: str, sid: str, update: Update) -> None:
+        if sid:
+            self.__updates.append(SocketUpdate(name, sid, update))
+
+    # Send a private update to a specific player and broadcast anonymized update to others
+    def secret_to(self, name: str, sid: str, update: Update) -> None:
+        if sid:
+            self.__updates.append(
+                SocketUpdate(name, sid, update, cast=False, echo=True, secret_override=False)
+            )
+            self.__updates.append(
+                SocketUpdate(
+                    name,
+                    self.__room_id,
+                    update,
+                    cast=True,
+                    echo=True,
+                    skip_sid=sid,
+                    secret_override=True,
+                )
+            )
+        else:
+            self.__updates.append(
+                SocketUpdate(
+                    name, self.__room_id, update, cast=True, echo=True, secret_override=True
+                )
+            )
 
     # Send a private update to the player and broadcast an anonymized update to the match
     def secret(self, name: str, update: Update) -> None:

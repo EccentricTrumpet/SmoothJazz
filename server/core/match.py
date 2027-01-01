@@ -7,15 +7,30 @@ from core.updates import MatchPhase, MatchUpdate, PlayerUpdate
 
 class MatchSettings:
     def __init__(self, json: dict) -> None:
-        self.seats = json["seats"] if "seats" in json else 4
-        self.debug = json["debug"] if "debug" in json else False
-        self.logs = json["logs"] if "logs" in json else False
+        self.seats = int(json.get("seats", 4))
+        self.debug = bool(json.get("debug", False))
+        self.logs = bool(json.get("logs", False))
+        self.auto_deal = bool(json.get("autoDeal", True))
+        self.chao_di = bool(json.get("chaoDi", False))
+        self.no_trump_crossing = bool(json.get("noTrumpCrossing", True))
+        self.points_threshold = int(json.get("pointsThreshold", 20))
+        self.min_points = int(json.get("minPoints", 0))
+        multiplier = str(json.get("kittyMultiplier", "exponential"))
+        self.kitty_multiplier = (
+            multiplier if multiplier in ("exponential", "linear") else "exponential"
+        )
 
     def json(self) -> dict:
         return {
             "seats": self.seats,
             "debug": self.debug,
             "logs": self.logs,
+            "autoDeal": self.auto_deal,
+            "chaoDi": self.chao_di,
+            "noTrumpCrossing": self.no_trump_crossing,
+            "pointsThreshold": self.points_threshold,
+            "minPoints": self.min_points,
+            "kittyMultiplier": self.kitty_multiplier,
         }
 
 
@@ -71,7 +86,13 @@ class Match:
         # Start the game if all players have joined
         if len(self.players) == self.__settings.seats:
             # In the first game, the bidder is the kitty player
-            new_game = Game(self.players, room, self.players.first().pid, True)
+            new_game = Game(
+                self.players,
+                room,
+                self.players.first().pid,
+                True,
+                options=self.__settings.json(),
+            )
             self.__games.append(new_game)
             self.__phase = MatchPhase.STARTED
             room.public("match", MatchUpdate(self.__phase))
@@ -106,5 +127,10 @@ class Match:
     def next(self, event: PlayerEvent, room: Room) -> None:
         game = self.__games[-1]
         if self.__settings.debug or game.ready(event.pid):
-            new_game = Game(self.players, room, game.next_pid)
+            new_game = Game(
+                self.players,
+                room,
+                game.next_pid,
+                options=self.__settings.json(),
+            )
             self.__games.append(new_game)

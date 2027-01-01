@@ -1,11 +1,12 @@
 from unittest import TestCase
 
-from abstractions import Event, Room
-from core import Order, Player
+from abstractions import CardsEvent, Event, Room, Suit
+from core import KITTY_SIZE, Order, Player
 from core.format import Format
 from core.game import Game
 from core.players import Players
 from core.trick import Trick
+from core.updates import GamePhase
 from testing import JB, JR, initialize
 from testing.spades import S2, S5
 
@@ -98,3 +99,89 @@ class GameTests(TestCase):
                 game._end()
 
                 self.assertEqual(expected, game._score)
+
+    def test_match_options_auto_deal(self) -> None:
+        players = Players([Player(i, f"P{i}", f"sid{i}") for i in range(4)])
+        room = Room(Event("sid0", {"matchId": 0}))
+        game = Game(players, room, 0, options={"autoDeal": True})
+        self.assertEqual(KITTY_SIZE, len(game._deck))
+        for i in range(4):
+            self.assertEqual(25, len(players[i]._hand))
+        self.assertEqual(GamePhase.DRAW, game.phase)
+
+    def test_match_options_linear_kitty_multiplier(self) -> None:
+        kitty = initialize([JR, JR, JR, JR, JR, JR, JR, S5])
+        play = initialize([JR, JR, JB, JB])  # 2-pair tractor
+        order = Order(2)
+        players = Players([Player(i, "", "") for i in range(2)])
+        game = Game(
+            players,
+            Room(Event("", {"matchId": 0})),
+            0,
+            options={"kittyMultiplier": "linear"},
+        )
+        trick = Trick(2, order)
+        trick.winner_pid = 1
+        trick._plays[1] = Format(order, play)
+        game._tricks.append(trick)
+        game._kitty = kitty
+        game._end()
+        # Linear: 2 * (1 + 2) = 6x * 5 points = 30
+        self.assertEqual(30, game._score)
+
+    def test_match_options_no_trump_crossing_disabled(self) -> None:
+        players = Players([Player(i, "", "") for i in range(4)])
+        for i in range(4):
+            players[i].level = 5  # Boss level
+        game = Game(
+            players,
+            Room(Event("", {"matchId": 0})),
+            0,
+            options={"noTrumpCrossing": False},
+        )
+        game._tricks.append(Trick(4, Order(5)))
+        game._score = 0
+        game._end()
+        # Defenders stay at boss level 5 because no-trump crossing is disabled
+        self.assertEqual(5, players[0].level)
+        self.assertEqual(5, players[2].level)
+
+    def test_match_options_chao_di(self) -> None:
+        players = Players([Player(i, f"P{i}", f"sid{i}") for i in range(4)])
+        room = Room(Event("sid0", {"matchId": 0}))
+        game = Game(players, room, 0, options={"chaoDi": True})
+        # Simulate hidden kitty and PLAY phase with 0 tricks
+        game._kitty = initialize([S5] * KITTY_SIZE)
+        game.phase = GamePhase.PLAY
+        bid_cards = initialize([JR, JR])
+        players[1]._hand = list(bid_cards)
+        ev = CardsEvent(
+            "sid1",
+            {
+                "matchId": 0,
+                "playerId": 1,
+                "cards": [c.json() for c in bid_cards],
+            },
+        )
+        game.bid(ev, room)
+        self.assertEqual(GamePhase.KITTY, game.phase)
+        self.assertEqual(1, game._active_pid)
+        self.assertEqual(0, len(game._kitty))
+        self.assertEqual(KITTY_SIZE + 2, len(players[1]._hand))
+
+    def test_match_options_custom_points_threshold_and_min_points(self) -> None:
+        players = Players([Player(i, "", "") for i in range(4)])
+        for i in range(4):
+            players[i].level = 6
+        game = Game(
+            players,
+            Room(Event("", {"matchId": 0})),
+            0,
+            options={"pointsThreshold": 15, "minPoints": 15},
+        )
+        game._tricks.append(Trick(4, Order(6)))
+        # With threshold=15 and 2 decks, defenders win with score=10 (<= minPoints=15 -> +1 bonus level)
+        # Base levels for score=10 (< 30) is 2, +1 bonus = 3 -> 6 + 3 = 9
+        game._score = 10
+        game._end()
+        self.assertEqual(9, players[0].level)

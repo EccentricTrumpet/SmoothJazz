@@ -255,7 +255,10 @@ export default function MatchPage() {
       playCards(update, "made a bid of");
       withdrawPlaying(update.pid);
       setBoard(prev => {
-        return prev.update({ trump: prev.trump.update(update.cards[0].suit) })
+        return prev.update({
+          trump: prev.trump.update(update.cards[0].suit),
+          activePID: update.nextPID ?? prev.activePID,
+        })
       });
     });
 
@@ -271,9 +274,31 @@ export default function MatchPage() {
 
         const [kitty, hand] = partition(player.hand, card => kittyCards.has(card.id));
         kitty.forEach(card => card.update(kittyCards.get(card.id), 0));
-        setBoard(prev => prev.update({ kitty: kitty, game: update.phase }));
+        setBoard(prev => prev.update({
+          kitty: kitty,
+          activePID: update.nextPID ?? prev.activePID,
+          game: update.phase,
+        }));
         return player.update({ hand: hand });
       }));
+    });
+
+    socket.on("chao_di", (obj) => {
+      console.log(`raw chao_di update: ${JSON.stringify(obj)}`);
+      const update = new CardsUpdate(obj);
+
+      setBoard(prev => {
+        const swapped = [...prev.kitty];
+        swapped.forEach((card, i) => card.update(update.cards[i]));
+
+        setPlayers(prevPlayers => prevPlayers.map(player =>
+          player.pid === update.pid
+            ? player.update({ hand: [...player.hand, ...swapped] })
+            : player
+        ));
+
+        return prev.update({ kitty: [], activePID: update.nextPID, game: update.phase });
+      });
     });
 
     socket.on("play", async (obj) => {
@@ -333,6 +358,7 @@ export default function MatchPage() {
       // Teardown
       socket.off("end");
       socket.off("play");
+      socket.off("chao_di");
       socket.off("kitty");
       socket.off("bid");
       socket.off("draw");
