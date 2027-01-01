@@ -1,6 +1,7 @@
 import { Cards, OptionsState, TrumpState } from ".";
 import { GamePhase, MatchPhase } from "../enums";
 import { IControl } from "../IControl";
+import { CalledCard } from "../updates";
 
 export class BoardState {
     control?: IControl;
@@ -18,6 +19,7 @@ export class BoardState {
         public defenders: number[] = [],
         public game = GamePhase.Draw,
         public match = MatchPhase.Created,
+        public calledCards: CalledCard[] = [],
     ) {}
 
     update = (next: {
@@ -33,6 +35,7 @@ export class BoardState {
         defenders?: number[];
         game?: GamePhase;
         match?: MatchPhase;
+        calledCards?: CalledCard[];
     }) => new BoardState(
         next?.deck ?? this.deck,
         next?.kitty ?? this.kitty,
@@ -46,5 +49,6 @@ export class BoardState {
         next?.defenders ?? this.defenders,
         next?.game ?? this.game,
         next?.match ?? this.match,
+        next?.calledCards ?? this.calledCards,
     );
 }

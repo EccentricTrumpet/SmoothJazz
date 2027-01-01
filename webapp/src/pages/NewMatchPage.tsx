@@ -52,9 +52,41 @@ export default function NewMatchPage() {
             onChange={handleChange}
             required
           />
+          <label htmlFor="seats">Number of players</label>
+          <select
+            id="seats"
+            name="seats"
+            value={cookieState.seats}
+            onChange={(e) => {
+              const seats = Number(e.target.value);
+              setCookieState(values => ({
+                ...values,
+                seats,
+                fluidPartnerships: seats % 2 === 1 ? true : values.fluidPartnerships,
+              }));
+            }}
+          >
+            <option value={4}>4 players (2 decks)</option>
+            <option value={5}>5 players (2 decks, fluid partnerships)</option>
+            <option value={6}>6 players (3 decks)</option>
+            <option value={7}>7 players (3 decks, fluid partnerships)</option>
+            <option value={8}>8 players (4 decks)</option>
+          </select>
           <details>
             <summary>Settings</summary>
             <fieldset>
+              <label htmlFor="fluidPartnerships">
+                <input
+                  type="checkbox"
+                  role="switch"
+                  id="fluidPartnerships"
+                  name="fluidPartnerships"
+                  checked={cookieState.seats % 2 === 1 || cookieState.fluidPartnerships}
+                  disabled={cookieState.seats % 2 === 1}
+                  onChange={handleChange}
+                />
+                Fluid partnerships (找朋友 / Call-a-Friend)
+              </label>
               <label htmlFor="debug">
                 <input
                   type="checkbox"

@@ -1,7 +1,15 @@
 from itertools import count
 from typing import Callable, Iterator
 
-from abstractions import CardsEvent, Event, JoinEvent, PlayerError, PlayerEvent, Room
+from abstractions import (
+    CallPartnerEvent,
+    CardsEvent,
+    Event,
+    JoinEvent,
+    PlayerError,
+    PlayerEvent,
+    Room,
+)
 from core.match import Match, MatchResponse, MatchSettings
 
 
@@ -54,6 +62,9 @@ class MatchService:
 
     def kitty(self, event: CardsEvent) -> Room_:
         return self._call(event, lambda match: match.kitty)
+
+    def call_partner(self, event: CallPartnerEvent) -> Room_:
+        return self._call(event, lambda match: match.call_partner)
 
     def play(self, event: CardsEvent) -> Room_:
         return self._call(event, lambda match: match.play)

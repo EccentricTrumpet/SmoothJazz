@@ -44,6 +44,22 @@ class Players:
             self[pid].defender = i % 2 == 0
             pid = self.next(pid)
 
+    def assign_solo_defender(self, pid: int) -> None:
+        for player in self.__players.values():
+            player.defender = player.pid == pid
+
+    def add_defender(self, pid: int) -> None:
+        if pid in self.__players:
+            self.__players[pid].defender = True
+
+    def next_defender(self, pid: int) -> int:
+        cur = self.next(pid)
+        for _ in range(len(self.__players)):
+            if self[cur].defender:
+                return cur
+            cur = self.next(cur)
+        return pid
+
     def attackers(self) -> list[int]:
         return [player.pid for player in self.__players.values() if not player.defender]
 

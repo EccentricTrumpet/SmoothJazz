@@ -1,7 +1,7 @@
 from unittest import TestCase
 
-from abstractions import CardsEvent, Event, Room, Suit
-from core import KITTY_SIZE, Order, Player
+from abstractions import CallPartnerEvent, CardsEvent, Event, Room, Suit
+from core import KITTY_SIZE, Order, Player, game_config_for_players
 from core.format import Format
 from core.game import Game
 from core.players import Players
@@ -185,3 +185,39 @@ class GameTests(TestCase):
         game._score = 10
         game._end()
         self.assertEqual(9, players[0].level)
+
+    def test_multiplayer_configs_4_to_8_divide_evenly(self) -> None:
+        for seats in range(4, 9):
+            with self.subTest(seats=seats):
+                decks, kitty_size = game_config_for_players(seats)
+                total = decks * 54
+                self.assertEqual(0, (total - kitty_size) % seats)
+                players = Players([Player(i, f"P{i}", f"s{i}") for i in range(seats)])
+                room = Room(Event("s0", {"matchId": 0}))
+                game = Game(players, room, 0, options={"autoDeal": True})
+                self.assertEqual(kitty_size, len(game._deck))
+                expected_hand = (total - kitty_size) // seats
+                for i in range(seats):
+                    self.assertEqual(expected_hand, len(players[i]._hand))
+
+    def test_fluid_partnerships_reveal_defender_on_called_card(self) -> None:
+        players = Players([Player(i, f"P{i}", f"s{i}") for i in range(5)])
+        room = Room(Event("s0", {"matchId": 0}))
+        game = Game(players, room, 0, options={"autoDeal": True})
+        # Odd player count enforces fluid partnerships with solo defender initially
+        self.assertEqual([0], players.defenders())
+        # Call 1st Ace of Spades
+        ev = CallPartnerEvent(
+            "s0",
+            {
+                "matchId": 0,
+                "playerId": 0,
+                "calledCards": [{"suit": "S", "rank": 1, "occurrence": 1}],
+            },
+        )
+        game.call_partner(ev, room)
+        # Simulate player 2 playing Ace of Spades
+        ace_spade = initialize([S5])[0]
+        ace_spade.rank = 1
+        game._check_partner_reveal(2, [ace_spade], room)
+        self.assertEqual(sorted([0, 2]), sorted(players.defenders()))
