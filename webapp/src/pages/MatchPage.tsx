@@ -1325,7 +1325,7 @@ export default function MatchPage() {
                   style={{ cursor: "pointer" }}
                   title={tr("counterTitle")}
                 >
-                  {tr("trumpsLeftShort")}: {counterSummary.remainingTrumpsOutside} · {tr("ptsLeftShort")}: {counterSummary.remainingPointsUnplayed}
+                  🧮 {tr("trumpsLeftShort")}:{counterSummary.remainingTrumpsOutside} · {tr("ptsLeftShort")}:{counterSummary.remainingPointsUnplayed}
                 </button>
               )}
               {board.deck.length > 0 && (
@@ -1367,7 +1367,7 @@ export default function MatchPage() {
               {tr("logs")}
             </button>
           )}
-          {cardCountingEnabled && board.match >= MatchPhase.Started && (
+          {cardCountingEnabled && board.match >= MatchPhase.Started && !counterSummary && (
             <button type="button" className="sj-icon-btn" onClick={() => setShowCounterModal(true)}>
               🧮 {!isMobile ? tr("counter") : ""}
             </button>
@@ -1415,16 +1415,18 @@ export default function MatchPage() {
           >
             {uiOptions.soundEnabled ? "🔊" : "🔇"}
           </button>
-          <button
-            type="button"
-            className="sj-icon-btn"
-            data-testid="match-stats-btn"
-            aria-label={tr("statsBtn")}
-            onClick={() => setShowStatsModal(true)}
-            title={tr("statsTitle")}
-          >
-            📊
-          </button>
+          {!isMobile && (
+            <button
+              type="button"
+              className="sj-icon-btn"
+              data-testid="match-stats-btn"
+              aria-label={tr("statsBtn")}
+              onClick={() => setShowStatsModal(true)}
+              title={tr("statsTitle")}
+            >
+              📊
+            </button>
+          )}
           <button type="button" className="sj-icon-btn" onClick={() => setShowOptionsModal(true)} aria-label={tr("options")}>
             ⚙
           </button>

@@ -155,7 +155,7 @@ html, body, #root {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 5px;
+  gap: 4px;
   min-width: 0;
 }
 
@@ -163,11 +163,11 @@ html, body, #root {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 3px 9px;
+  padding: 2px 7px;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.12);
   border: 1px solid var(--sj-panel-border);
-  font-size: 0.8rem;
+  font-size: 0.76rem;
   font-weight: 600;
   color: var(--sj-text);
   white-space: nowrap;
@@ -198,10 +198,10 @@ html, body, #root {
 
 .sj-icon-btn {
   margin: 0 !important;
-  padding: 5px 9px !important;
-  min-height: 32px;
+  padding: 4px 7px !important;
+  min-height: 30px;
   width: auto !important;
-  font-size: 0.78rem !important;
+  font-size: 0.75rem !important;
   font-weight: 600 !important;
   line-height: 1.2 !important;
   border-radius: 8px !important;
@@ -249,7 +249,7 @@ html, body, #root {
 }
 
 .sj-score-track {
-  width: 44px;
+  width: 34px;
   height: 6px;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.18);
@@ -820,18 +820,31 @@ html, body, #root {
 /* Mobile-specific refinements (< 768px) */
 @media (max-width: 767px) {
   .sj-table .sj-hud {
-    padding: 5px 6px;
+    padding: 4px 6px;
     gap: 4px;
     flex-wrap: wrap;
   }
+  .sj-hud-group {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+    width: 100%;
+    gap: 4px;
+  }
+  .sj-hud-group::-webkit-scrollbar {
+    display: none;
+  }
   .sj-pill {
-    font-size: 0.72rem;
-    padding: 2px 7px;
+    font-size: 0.7rem;
+    padding: 2px 6px;
+    flex: 0 0 auto;
   }
   .sj-icon-btn {
-    padding: 4px 7px !important;
-    min-height: 28px;
-    font-size: 0.72rem !important;
+    padding: 3px 6px !important;
+    min-height: 27px;
+    font-size: 0.7rem !important;
+    flex: 0 0 auto;
   }
   .sj-score-track {
     display: none;
