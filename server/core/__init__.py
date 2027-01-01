@@ -128,9 +128,15 @@ class Player:
         # Public
         self.level = 2
         self.defender = False
+        self.connected = True
 
     def json(self) -> dict:
-        return {"pid": self.pid, "name": self.name, "level": self.level}
+        return {
+            "pid": self.pid,
+            "name": self.name,
+            "level": self.level,
+            "connected": self.connected,
+        }
 
     def draw(self, cards: Cards) -> None:
         self._hand.extend(cards)

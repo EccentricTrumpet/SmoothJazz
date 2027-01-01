@@ -27,13 +27,15 @@ class MatchNamespace(Namespace):
                 kwargs["skip_sid"] = update.skip_sid
             emit(update.name, update.json(), **kwargs)
 
-    def on_connected(self) -> None:
+    def on_connect(self) -> None:
         """event listener when client connects to the server"""
         logging.info(f"Client {request.sid} has connected")
 
-    def on_disconnected(self) -> None:
+    def on_disconnect(self) -> None:
         """event listener when client disconnects to the server"""
         logging.info(f"Client {request.sid} has disconnected")
+        for room in self.__service.disconnect(request.sid):
+            self.__update(room)
 
     def on_join(self, payload) -> None:
         """event listener when client joins a match"""
@@ -70,6 +72,14 @@ class MatchNamespace(Namespace):
     def on_next(self, payload) -> None:
         """event listener when client is ready for the next game"""
         self.__update(self.__service.next(PlayerEvent(request.sid, payload)))
+
+    def on_pause(self, payload) -> None:
+        """event listener when client pauses a started match"""
+        self.__update(self.__service.pause(PlayerEvent(request.sid, payload)))
+
+    def on_resume(self, payload) -> None:
+        """event listener when client resumes a paused match"""
+        self.__update(self.__service.resume(PlayerEvent(request.sid, payload)))
 
 
 def init_sockets(app: Flask, match_service: MatchService) -> SocketIO:

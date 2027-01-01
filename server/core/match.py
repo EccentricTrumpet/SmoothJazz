@@ -10,7 +10,7 @@ from abstractions import (
 from core import LEVELS
 from core.game import Game
 from core.players import Players
-from core.updates import MatchPhase, MatchUpdate, PlayerUpdate
+from core.updates import MatchPhase, MatchUpdate, PlayerUpdate, SyncUpdate
 
 
 class MatchSettings:
@@ -82,12 +82,45 @@ class Match:
         if not self.players[event.pid].has_cards(event.cards):
             raise PlayerError("Invalid cards", "You don't have those cards.")
 
+    def __ensure_active(self) -> None:
+        if self.__phase == MatchPhase.PAUSED:
+            raise PlayerError("Match paused", "Resume the match to continue playing.")
+
     def response(self) -> MatchResponse:
         return MatchResponse(self.__id, self.__settings, self.players)
 
     def join(self, event: JoinEvent, room: Room) -> None:
-        # Do not process join event if match if full or ended
-        if self.__phase == MatchPhase.STARTED or self.__phase == MatchPhase.ENDED:
+        # Handle rejoining an already started or paused match
+        if self.__phase in (MatchPhase.STARTED, MatchPhase.PAUSED):
+            existing = next(
+                (p for p in self.players.all() if p.name == event.player_name), None
+            )
+            if existing is None:
+                room.reply(
+                    "error",
+                    PlayerError("Match in progress", "This match has already started."),
+                )
+                return
+            existing.sid = event.sid
+            existing.connected = True
+            if self.__settings.debug:
+                for p in self.players.all():
+                    p.sid = event.sid
+                    p.connected = True
+            if self.__phase == MatchPhase.PAUSED and all(
+                p.connected for p in self.players.all()
+            ):
+                self.__phase = MatchPhase.STARTED
+                room.public("match", MatchUpdate(self.__phase))
+            if self.__games:
+                sync_payload = self.__games[-1].sync_state(
+                    existing.pid, debug=self.__settings.debug
+                )
+                sync_payload["matchPhase"] = int(self.__phase)
+                room.reply("sync", SyncUpdate(sync_payload))
+            return
+
+        if self.__phase == MatchPhase.ENDED:
             return
 
         self.__add_player(event.player_name, event.sid, room)
@@ -111,6 +144,30 @@ class Match:
             self.__phase = MatchPhase.STARTED
             room.public("match", MatchUpdate(self.__phase))
 
+    def pause(self, event: PlayerEvent, room: Room) -> None:
+        if self.__phase != MatchPhase.STARTED:
+            raise PlayerError("Cannot pause", "Match can only be paused while active.")
+        self.__phase = MatchPhase.PAUSED
+        room.public("match", MatchUpdate(self.__phase))
+
+    def resume(self, event: PlayerEvent, room: Room) -> None:
+        if self.__phase != MatchPhase.PAUSED:
+            raise PlayerError("Cannot resume", "Match is not currently paused.")
+        self.__phase = MatchPhase.STARTED
+        room.public("match", MatchUpdate(self.__phase))
+
+    def handle_disconnect(self, sid: str, room: Room) -> bool:
+        affected = [p for p in self.players.all() if p.sid == sid]
+        if not affected:
+            return False
+        for p in affected:
+            p.connected = False
+        if self.__phase == MatchPhase.STARTED:
+            self.__phase = MatchPhase.PAUSED
+            room.public("match", MatchUpdate(self.__phase))
+            return True
+        return False
+
     def leave(self, event: PlayerEvent, room: Room) -> None:
         # Only allow players to leave a match that hasn't started
         if self.__phase != MatchPhase.CREATED:
@@ -120,20 +177,25 @@ class Match:
             room.public("leave", PlayerUpdate(self.players.remove(event.pid)))
 
     def draw(self, event: PlayerEvent, room: Room) -> None:
+        self.__ensure_active()
         self.__games[-1].draw(event, room)
 
     def bid(self, event: CardsEvent, room: Room) -> None:
+        self.__ensure_active()
         self.__ensure_cards(event)
         self.__games[-1].bid(event, room)
 
     def kitty(self, event: CardsEvent, room: Room) -> None:
+        self.__ensure_active()
         self.__ensure_cards(event)
         self.__games[-1].kitty(event, room)
 
     def call_partner(self, event: CallPartnerEvent, room: Room) -> None:
+        self.__ensure_active()
         self.__games[-1].call_partner(event, room)
 
     def play(self, event: CardsEvent, room: Room) -> None:
+        self.__ensure_active()
         self.__ensure_cards(event)
         game = self.__games[-1]
         game.play(event, room)
@@ -142,6 +204,7 @@ class Match:
             room.public("match", MatchUpdate(self.__phase))
 
     def next(self, event: PlayerEvent, room: Room) -> None:
+        self.__ensure_active()
         game = self.__games[-1]
         if self.__settings.debug or game.ready(event.pid):
             new_game = Game(

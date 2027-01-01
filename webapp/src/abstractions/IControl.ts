@@ -8,4 +8,6 @@ export interface IControl {
     play: () => void;
     next: () => void;
     leave: () => void;
+    pause: () => void;
+    resume: () => void;
 }

@@ -33,7 +33,7 @@ export const ControlZone: FC<Inputs> = ({parent, board}) => {
       }
       break;
     case MatchPhase.Paused:
-      button = { ...button, text: "Match paused", disabled: true };
+      button = { ...button, text: "Resume", action: () => board.control?.resume(), disabled: false };
       break;
     case MatchPhase.Ended:
       button = { ...button, text: "Match ended", disabled: true };

@@ -355,11 +355,58 @@ export default function MatchPage() {
       });
     });
 
+    socket.on("sync", (obj) => {
+      console.log(`raw sync update: ${JSON.stringify(obj)}`);
+      const viewerPid = Number(obj.viewerPid);
+      thisPID = viewerPid;
+      setPID(viewerPid);
+
+      const totalSeats = obj.players.length;
+      const southIndex = obj.players.findIndex((p: any) => Number(p.pid) === viewerPid);
+      const makeCard = (raw: any, opts: any) =>
+        new CardState(opts, Number(raw.id), raw.suit as Suit, Number(raw.rank));
+
+      setBoard(prev => {
+        const opts = prev.options;
+        const hydratedPlayers: PlayerState[] = obj.players.map((p: any, idx: number) =>
+          new PlayerState(
+            Number(p.pid),
+            p.name,
+            Number(p.level),
+            seatOf(idx, southIndex, totalSeats),
+            (p.hand || []).map((c: any) => makeCard(c, opts)),
+            (p.play || []).map((c: any) => makeCard(c, opts)),
+          )
+        );
+        setPlayers(hydratedPlayers);
+
+        return prev.update({
+          deck: (obj.deck || []).map((c: any) => makeCard(c, opts)),
+          kitty: (obj.kitty || []).map((c: any) => makeCard(c, opts)),
+          trump: new TrumpState(
+            Number(obj.totalCards || 108),
+            Number(obj.trumpRank || 2),
+            (obj.trumpSuit || Suit.Joker) as Suit,
+          ),
+          score: Number(obj.score || 0),
+          activePID: Number(obj.activePid ?? -1),
+          kittyPID: Number(obj.kittyPid ?? -1),
+          winnerPID: Number(obj.winnerPid ?? -1),
+          defenders: (obj.defenders || []).map(Number),
+          calledCards: obj.calledCards || [],
+          game: Number(obj.gamePhase) as GamePhase,
+          match: Number(obj.matchPhase) as MatchPhase,
+        });
+      });
+      addLog("Synced board state");
+    });
+
     // Join match
     socket.emit("join", new JoinEvent(Number(matchId), name));
 
     return () => {
       // Teardown
+      socket.off("sync");
       socket.off("end");
       socket.off("play");
       socket.off("chao_di");
@@ -384,6 +431,8 @@ export default function MatchPage() {
     draw = () => socket?.emit("draw", new PlayerEvent(matchId, this.pid()));
     hide = () => socket?.emit("kitty", new CardsEvent(matchId, this.pid(), this.picked()));
     leave = () => socket?.emit("leave", new PlayerEvent(matchId, this.pid()));
+    pause = () => socket?.emit("pause", new PlayerEvent(matchId, this.pid()));
+    resume = () => socket?.emit("resume", new PlayerEvent(matchId, this.pid()));
     next = () => {
       setBoard(prev => prev.update({game: GamePhase.Waiting}));
       socket?.emit("next", new PlayerEvent(matchId, this.pid()));
