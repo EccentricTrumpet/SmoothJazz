@@ -32,7 +32,7 @@ export const Error: FC<Inputs> = ({ error, onClose }) => {
       transition={{ duration: 0.18 }}
       style={{
         position: "fixed",
-        top: 128,
+        top: 10,
         left: 0,
         right: 0,
         margin: "0 auto",

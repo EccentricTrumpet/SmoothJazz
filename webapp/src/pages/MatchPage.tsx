@@ -308,9 +308,13 @@ export default function MatchPage() {
 
       setPlayers(prev => {
         if (prev.some(p => p.pid === update.PID)) return prev;
-        const south = update.PID === thisPID ? prev.length : prev.findIndex(p => p.pid === thisPID);
-        const seat = seatOf(prev.length, south, match.settings.seats);
-        return [...prev, new PlayerState(update.PID, update.name, update.level, seat)];
+        const merged = [...prev, new PlayerState(update.PID, update.name, update.level, seatOf(0, 0, match.settings.seats))];
+        merged.sort((a, b) => a.pid - b.pid);
+        const south = merged.findIndex(p => p.pid === thisPID);
+        for (let i = 0; i < merged.length; i++) {
+          merged[i].seat = seatOf(i, south, match.settings.seats);
+        }
+        return merged;
       });
     });
 
@@ -523,10 +527,56 @@ export default function MatchPage() {
 
   const controlledPid = match.settings.debug && board.activePID >= 0 ? board.activePID : PID;
   const selfPlayer = players.find(p => p.pid === controlledPid) || players.find(p => p.pid === PID);
-  const opponents = players.filter(p => p.pid !== selfPlayer?.pid);
   const pickedCards = selfPlayer?.hand.filter(c => c.next.picked) ?? [];
   const isMyTurn = board.activePID === selfPlayer?.pid;
   const isMobile = viewport.width < 768;
+
+  // Spatial seating relative to selfPlayer (South):
+  // Counter-clockwise order: +1 = Right (下家), opposite = Across (对家), -1 = Left (上家)
+  type CompassPos = "across" | "left" | "right" | "self";
+  const seatBuckets = useMemo(() => {
+    const across: PlayerState[] = [];
+    const left: PlayerState[] = [];
+    const right: PlayerState[] = [];
+    const posByPid = new Map<number, CompassPos>();
+
+    const ordered = [...players].sort((a, b) => a.pid - b.pid);
+    const n = ordered.length;
+    const selfIdx = selfPlayer ? ordered.findIndex(p => p.pid === selfPlayer.pid) : 0;
+    if (selfPlayer) posByPid.set(selfPlayer.pid, "self");
+
+    if (n > 1 && selfIdx >= 0) {
+      const sideCount = n <= 4 ? 1 : Math.max(1, Math.floor((n - 1) / 3));
+      for (let offset = 1; offset < n; offset++) {
+        const p = ordered[(selfIdx + offset) % n];
+        if (offset <= sideCount) {
+          right.push(p);
+          posByPid.set(p.pid, "right");
+        } else if (offset >= n - sideCount) {
+          left.unshift(p);
+          posByPid.set(p.pid, "left");
+        } else {
+          across.unshift(p);
+          posByPid.set(p.pid, "across");
+        }
+      }
+    }
+    return { across, left, right, posByPid };
+  }, [players, selfPlayer]);
+
+  const isConfirmedTeammate = useCallback((p: PlayerState): boolean => {
+    if (!selfPlayer || p.pid === selfPlayer.pid || board.match < MatchPhase.Started) return false;
+    const selfIsDef = board.defenders.includes(selfPlayer.pid);
+    const pIsDef = board.defenders.includes(p.pid);
+    if (!match.settings.fluidPartnerships) {
+      return selfIsDef === pIsDef;
+    }
+    if (selfIsDef && pIsDef) return true;
+    const allFound = board.calledCards.length > 0 && board.calledCards.every(c => c.found);
+    return allFound && selfIsDef === pIsDef;
+  }, [selfPlayer, board.match, board.defenders, board.calledCards, match.settings.fluidPartnerships]);
+
+  const confirmedTeammates = players.filter(p => isConfirmedTeammate(p));
 
   const clearSelection = useCallback(() => {
     setPlayers(prev => prev.map(p => p.update({
@@ -606,7 +656,7 @@ export default function MatchPage() {
       ? `${tr("noTrump")} (${rankLabel(board.trump.rank || 2)})`
       : `${SUIT_SYMBOL[board.trump.suit]}${rankLabel(board.trump.rank || 2)}`;
 
-  const trickCardW = isMobile ? (viewport.height < 700 ? 60 : 68) : 88;
+  const trickCardW = isMobile ? (viewport.height < 720 ? 44 : 50) : 82;
   const trickCardH = Math.round(trickCardW * 1.4);
 
   const handleDropPlay = (draggedCard: CardState) => {
@@ -656,6 +706,92 @@ export default function MatchPage() {
       </div>
     );
   }
+
+  const renderSeatBadge = (p: PlayerState, pos: "across" | "left" | "right") => {
+    const isDef = board.defenders.includes(p.pid);
+    const isKitty = board.kittyPID === p.pid;
+    const isActive = board.activePID === p.pid && board.match === MatchPhase.Started;
+    const isWin = board.winnerPID === p.pid;
+    const isMate = isConfirmedTeammate(p);
+    const posLabel =
+      pos === "across" ? tr("seatAcross") : pos === "left" ? tr("seatLeft") : tr("seatRight");
+
+    return (
+      <div
+        key={p.pid}
+        data-testid={`seat-${pos}-${p.pid}`}
+        className={`sj-seat-badge ${isMate ? "teammate" : ""} ${isActive ? "active" : ""} ${isWin ? "winner" : ""}`}
+      >
+        <div className="sj-seat-row">
+          <span className="sj-seat-pos">{posLabel}</span>
+          {isMate ? (
+            <span className="sj-teammate-pill" data-testid="teammate-badge">
+              🤝 {tr("teammate")}
+            </span>
+          ) : (
+            <span style={{ fontSize: "0.72rem", opacity: 0.85 }}>{tr("lv")}{rankLabel(p.level)}</span>
+          )}
+        </div>
+        <div className="sj-seat-row">
+          <span className="sj-seat-name">
+            {isWin ? "🏆 " : ""}{p.name}
+          </span>
+          {isMobile ? (
+            <span style={{ fontSize: "0.68rem", opacity: 0.9, whiteSpace: "nowrap" }}>
+              {board.match >= MatchPhase.Started
+                ? `${isKitty ? "🐱" : ""}${isDef ? `🛡️${tr("defenderShort")}` : `🗡️${tr("attackerShort")}`} `
+                : ""}
+              🃏{p.hand.length}
+            </span>
+          ) : (
+            isMate && <span style={{ fontSize: "0.72rem", opacity: 0.85 }}>{tr("lv")}{rankLabel(p.level)}</span>
+          )}
+        </div>
+        {!isMobile && (
+          <div className="sj-seat-row" style={{ opacity: 0.88 }}>
+            <span>
+              {board.match >= MatchPhase.Started
+                ? `${isKitty ? "🐱" : ""}${isDef ? `🛡️${tr("defenderShort")}` : `🗡️${tr("attackerShort")}`}`
+                : tr("ready")}
+            </span>
+            <span>🃏{p.hand.length}</span>
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  const renderTrickSlot = (p: PlayerState) => {
+    const pos = seatBuckets.posByPid.get(p.pid) || "across";
+    const isMate = isConfirmedTeammate(p);
+    return (
+      <div
+        key={p.pid}
+        className={`sj-trick-slot sj-trick-pos-${pos} ${isMate ? "teammate" : ""} ${board.winnerPID === p.pid ? "winning" : ""}`}
+      >
+        <span className="sj-trick-label">
+          {board.winnerPID === p.pid ? "🏆 " : ""}
+          {isMate ? "🤝 " : ""}
+          {p.name}
+        </span>
+        <div className="sj-trick-cards">
+          {p.play.map((card, i) => (
+            <img
+              key={card.id}
+              className="sj-card-img"
+              style={{
+                width: trickCardW,
+                height: trickCardH,
+                marginLeft: i === 0 ? 0 : -Math.round(trickCardW * 0.54),
+              }}
+              src={require(`../assets/${card.png()}`)}
+              alt={card.card().toString()}
+            />
+          ))}
+        </div>
+      </div>
+    );
+  };
 
   return (
     <div className="sj-table">
@@ -737,40 +873,7 @@ export default function MatchPage() {
         </div>
       </header>
 
-      {/* Opponents Row */}
-      {opponents.length > 0 && (
-        <section className="sj-opponents" aria-label="Opponents">
-          {opponents.map(p => {
-            const isDef = board.defenders.includes(p.pid);
-            const isKitty = board.kittyPID === p.pid;
-            const isActive = board.activePID === p.pid && board.match === MatchPhase.Started;
-            const isWin = board.winnerPID === p.pid;
-            return (
-              <div
-                key={p.pid}
-                className={`sj-seat-badge ${isActive ? "active" : ""} ${isWin ? "winner" : ""}`}
-              >
-                <div className="sj-seat-row">
-                  <span className="sj-seat-name">
-                    {isWin ? "🏆 " : ""}{p.name}
-                  </span>
-                  <span>{tr("lv")}{rankLabel(p.level)}</span>
-                </div>
-                <div className="sj-seat-row" style={{ opacity: 0.85 }}>
-                  <span>
-                    {board.match >= MatchPhase.Started
-                      ? `${isKitty ? "🐱" : ""}${isDef ? `🛡️${tr("defenderShort")}` : `🗡️${tr("attackerShort")}`}`
-                      : tr("ready")}
-                  </span>
-                  <span>🃏{p.hand.length}</span>
-                </div>
-              </div>
-            );
-          })}
-        </section>
-      )}
-
-      {/* Center Table Arena */}
+      {/* Spatial Compass Table Arena (Across top, Left/Right flanks, Trick center) */}
       <main className="sj-arena">
         {dragPlayActive && canDragPlay && (
           <div
@@ -799,7 +902,7 @@ export default function MatchPage() {
           </div>
         )}
         {board.match === MatchPhase.Created ? (
-          <div className="sj-lobby-card">
+          <div className="sj-lobby-card" style={{ margin: "auto" }}>
             <h2>{tr("matchLobby")} #{matchId}</h2>
             <p>
               {tr("waitingForPlayers")} ({players.length} / {match.settings.seats})
@@ -828,79 +931,77 @@ export default function MatchPage() {
           </div>
         ) : (
           <>
-            {board.calledCards.length > 0 && (
-              <div className="sj-pill sj-pill-accent" style={{ marginBottom: 6 }}>
-                {tr("partnerCard")}:{" "}
-                {board.calledCards
-                  .map(c => `${SUIT_SYMBOL[c.suit] || c.suit}${rankLabel(c.rank)} (#${c.occurrence}${c.found ? " ✓" : ""})`)
-                  .join(", ")}
+            {/* Top: Across (对家) Seat(s) */}
+            {seatBuckets.across.length > 0 && (
+              <div className="sj-seat-across-row" aria-label="Across">
+                {seatBuckets.across.map(p => renderSeatBadge(p, "across"))}
               </div>
             )}
 
-            {board.game === GamePhase.Draw && board.deck.length > 0 && (
-              <div className="sj-deck-area">
-                <div
-                  className="sj-deck-stack"
-                  onClick={() => control.draw()}
-                  role="button"
-                  tabIndex={0}
-                  onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") control.draw(); }}
-                  data-testid="deck-pile"
-                >
-                  <img
-                    className="sj-card-img"
-                    style={{ width: trickCardW, height: trickCardH, filter: backFilter }}
-                    src={require(`../assets/${board.options.back}`)}
-                    alt="Deck"
-                  />
-                  <span className="sj-pill sj-pill-accent">
-                    {board.deck.length <= kittySize
-                      ? `${tr("tapClaimKitty")} (${board.deck.length})`
-                      : `${tr("tapDrawCard")} (${board.deck.length})`}
-                  </span>
-                </div>
+            {/* Middle: Left (上家) | Center Trick & Deck | Right (下家) */}
+            <div className="sj-arena-middle">
+              <div className="sj-side-col left" aria-label="Left">
+                {seatBuckets.left.map(p => renderSeatBadge(p, "left"))}
               </div>
-            )}
 
-            {board.game === GamePhase.Draw && board.deck.length <= kittySize && (
-              <div className="sj-pill" style={{ marginTop: 6, opacity: 0.9 }}>
-                {tr("bidWindowHint")}
-              </div>
-            )}
-
-            {board.game === GamePhase.Kitty && isMyTurn && (
-              <div className="sj-pill sj-pill-accent" style={{ marginBottom: 8 }}>
-                {tr("kittyHint")} ({pickedCards.length}/{kittySize})
-              </div>
-            )}
-
-            {/* Played cards / Current trick */}
-            <div className="sj-trick-grid" style={{ marginTop: board.game === GamePhase.Draw ? 8 : 0 }}>
-              {players.filter(p => p.play.length > 0).map(p => (
-                <div
-                  key={p.pid}
-                  className={`sj-trick-slot ${board.winnerPID === p.pid ? "winning" : ""}`}
-                >
-                  <span className="sj-trick-label">
-                    {board.winnerPID === p.pid ? "🏆 " : ""}{p.name}
-                  </span>
-                  <div className="sj-trick-cards">
-                    {p.play.map((card, i) => (
-                      <img
-                        key={card.id}
-                        className="sj-card-img"
-                        style={{
-                          width: trickCardW,
-                          height: trickCardH,
-                          marginLeft: i === 0 ? 0 : -Math.round(trickCardW * 0.52),
-                        }}
-                        src={require(`../assets/${card.png()}`)}
-                        alt={card.card().toString()}
-                      />
-                    ))}
+              <div className="sj-center-felt">
+                {board.calledCards.length > 0 && (
+                  <div className="sj-pill sj-pill-accent">
+                    {tr("partnerCard")}:{" "}
+                    {board.calledCards
+                      .map(c => `${SUIT_SYMBOL[c.suit] || c.suit}${rankLabel(c.rank)} (#${c.occurrence}${c.found ? " ✓" : ""})`)
+                      .join(", ")}
                   </div>
-                </div>
-              ))}
+                )}
+
+                {board.game === GamePhase.Draw && board.deck.length > 0 && (
+                  <div className="sj-deck-area">
+                    <div
+                      className="sj-deck-stack"
+                      onClick={() => control.draw()}
+                      role="button"
+                      tabIndex={0}
+                      onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") control.draw(); }}
+                      data-testid="deck-pile"
+                    >
+                      <img
+                        className="sj-card-img"
+                        style={{ width: trickCardW, height: trickCardH, filter: backFilter }}
+                        src={require(`../assets/${board.options.back}`)}
+                        alt="Deck"
+                      />
+                      <span className="sj-pill sj-pill-accent">
+                        {board.deck.length <= kittySize
+                          ? `${tr("tapClaimKitty")} (${board.deck.length})`
+                          : `${tr("tapDrawCard")} (${board.deck.length})`}
+                      </span>
+                    </div>
+                  </div>
+                )}
+
+                {board.game === GamePhase.Draw && board.deck.length <= kittySize && (
+                  <div className="sj-pill" style={{ opacity: 0.9, whiteSpace: "normal", textAlign: "center" }}>
+                    {tr("bidWindowHint")}
+                  </div>
+                )}
+
+                {board.game === GamePhase.Kitty && isMyTurn && (
+                  <div className="sj-pill sj-pill-accent">
+                    {tr("kittyHint")} ({pickedCards.length}/{kittySize})
+                  </div>
+                )}
+
+                {/* Played cards positioned spatially (Across top, Left/Right flanks, Self bottom) */}
+                {players.some(p => p.play.length > 0) && (
+                  <div className={players.length <= 4 ? "sj-trick-compass" : "sj-trick-grid"}>
+                    {players.filter(p => p.play.length > 0).map(p => renderTrickSlot(p))}
+                  </div>
+                )}
+              </div>
+
+              <div className="sj-side-col right" aria-label="Right">
+                {seatBuckets.right.map(p => renderSeatBadge(p, "right"))}
+              </div>
             </div>
           </>
         )}
@@ -921,6 +1022,11 @@ export default function MatchPage() {
                     {board.defenders.includes(selfPlayer.pid) ? `🛡️ ${tr("defender")}` : `🗡️ ${tr("attacker")}`}
                   </span>
                   <span className="sj-pill">{tr("lv")}{rankLabel(selfPlayer.level)}</span>
+                  {confirmedTeammates.length > 0 && !isMobile && (
+                    <span className="sj-teammate-pill">
+                      🤝 {tr("teammate")}: {confirmedTeammates.map(m => m.name).join(", ")}
+                    </span>
+                  )}
                 </>
               )}
               {isMyTurn && board.match === MatchPhase.Started && (
