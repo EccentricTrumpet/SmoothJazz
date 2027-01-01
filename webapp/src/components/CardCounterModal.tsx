@@ -5,6 +5,7 @@ import {
   CardCountingOptions,
   EffectiveSuit,
 } from "../utils/cardCounter";
+import { useUIOptions } from "../utils/UIOptionsContext";
 
 interface CardCounterModalProps {
   options: CardCountingOptions;
@@ -13,14 +14,6 @@ interface CardCounterModalProps {
   viewerPid: number;
   onClose: () => void;
 }
-
-const SUIT_NAME: Record<EffectiveSuit, string> = {
-  TRUMP: "Trump",
-  S: "♠ Spades",
-  H: "♥ Hearts",
-  C: "♣ Clubs",
-  D: "♦ Diamonds",
-};
 
 const ALL_EFF_SUITS: EffectiveSuit[] = ["TRUMP", "S", "H", "C", "D"];
 
@@ -31,6 +24,15 @@ export const CardCounterModal: FC<CardCounterModalProps> = ({
   viewerPid,
   onClose,
 }) => {
+  const { tr } = useUIOptions();
+  const suitName: Record<EffectiveSuit, string> = {
+    TRUMP: tr("suitTrump"),
+    S: tr("suitSpades"),
+    H: tr("suitHearts"),
+    C: tr("suitClubs"),
+    D: tr("suitDiamonds"),
+  };
+
   const nameByPid = new Map(players.map((p) => [p.pid, p.name]));
   const opponents = players.filter((p) => p.pid !== viewerPid);
 
@@ -38,13 +40,13 @@ export const CardCounterModal: FC<CardCounterModalProps> = ({
     <div className="sj-modal-backdrop" onClick={onClose}>
       <div className="sj-modal" onClick={(e) => e.stopPropagation()} data-testid="card-counter-modal">
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
-          <h3 style={{ margin: 0 }}>Card Counting Assistant</h3>
+          <h3 style={{ margin: 0 }}>{tr("counterTitle")}</h3>
           <button type="button" className="sj-icon-btn" onClick={onClose}>✕</button>
         </div>
 
         {(options.voidSuits || options.pairs) && (
           <section style={{ marginBottom: 16 }}>
-            <h4 style={{ marginBottom: 8 }}>Player Suit &amp; Pair Status</h4>
+            <h4 style={{ marginBottom: 8 }}>{tr("playerSuitStatus")}</h4>
             {opponents.map((p) => {
               const voids = summary.voidSuitsByPlayer[p.pid] || [];
               const noPairs = summary.noPairsByPlayer[p.pid] || [];
@@ -58,17 +60,17 @@ export const CardCounterModal: FC<CardCounterModalProps> = ({
                     background: "rgba(255,255,255,0.06)",
                   }}
                 >
-                  <strong>{p.name}</strong> ({p.hand.length} cards)
+                  <strong>{p.name}</strong> ({p.hand.length} {tr("cardsWord")})
                   {options.voidSuits && (
                     <div style={{ fontSize: "0.84rem" }}>
-                      Void in:{" "}
-                      {voids.length > 0 ? voids.map((s) => SUIT_NAME[s]).join(", ") : "None detected"}
+                      {tr("voidIn")}:{" "}
+                      {voids.length > 0 ? voids.map((s) => suitName[s]).join(", ") : tr("noneDetected")}
                     </div>
                   )}
                   {options.pairs && (
                     <div style={{ fontSize: "0.84rem" }}>
-                      No pairs in:{" "}
-                      {noPairs.length > 0 ? noPairs.map((s) => SUIT_NAME[s]).join(", ") : "May hold pairs in all suits"}
+                      {tr("noPairsIn")}:{" "}
+                      {noPairs.length > 0 ? noPairs.map((s) => suitName[s]).join(", ") : tr("mayHoldPairs")}
                     </div>
                   )}
                 </div>
@@ -79,21 +81,21 @@ export const CardCounterModal: FC<CardCounterModalProps> = ({
 
         {options.cardHolders && (
           <section style={{ marginBottom: 16 }}>
-            <h4 style={{ marginBottom: 8 }}>Remaining Unplayed Cards &amp; Possible Holders</h4>
+            <h4 style={{ marginBottom: 8 }}>{tr("remainingUnplayed")}</h4>
             {ALL_EFF_SUITS.map((suit) => {
               const items = summary.remainingBySuit[suit];
               if (!items.length) return null;
               return (
                 <div key={suit} style={{ marginBottom: 10 }}>
                   <div style={{ fontWeight: 700, fontSize: "0.86rem", marginBottom: 4 }}>
-                    {SUIT_NAME[suit]} ({items.reduce((acc, x) => acc + x.count, 0)} left)
+                    {suitName[suit]} ({items.reduce((acc, x) => acc + x.count, 0)} {tr("leftWord")})
                   </div>
                   <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
                     {items.slice(0, 14).map((item) => (
                       <span
                         key={item.key}
                         className="sj-pill"
-                        title={`Possible holders: ${item.possiblePids.map((id) => nameByPid.get(id)).join(", ") || "Kitty only"}`}
+                        title={item.possiblePids.map((id) => nameByPid.get(id)).join(", ") || tr("kitty")}
                       >
                         {item.label} ×{item.count}
                       </span>
@@ -107,7 +109,7 @@ export const CardCounterModal: FC<CardCounterModalProps> = ({
 
         {options.possibleHands && (
           <section>
-            <h4 style={{ marginBottom: 8 }}>Possible Cards by Player</h4>
+            <h4 style={{ marginBottom: 8 }}>{tr("possibleByPlayer")}</h4>
             {opponents.map((p) => {
               const voids = new Set(summary.voidSuitsByPlayer[p.pid] || []);
               const suitsHeld = ALL_EFF_SUITS.filter((s) => !voids.has(s) && summary.remainingBySuit[s].length > 0);
@@ -115,8 +117,8 @@ export const CardCounterModal: FC<CardCounterModalProps> = ({
                 <div key={p.pid} style={{ fontSize: "0.84rem", marginBottom: 6 }}>
                   <strong>{p.name}:</strong>{" "}
                   {suitsHeld
-                    .map((s) => `${SUIT_NAME[s]} (${summary.remainingBySuit[s].slice(0, 4).map((x) => x.label).join(" ")})`)
-                    .join(" · ") || "No known suits"}
+                    .map((s) => `${suitName[s]} (${summary.remainingBySuit[s].slice(0, 4).map((x) => x.label).join(" ")})`)
+                    .join(" · ") || tr("noneDetected")}
                 </div>
               );
             })}

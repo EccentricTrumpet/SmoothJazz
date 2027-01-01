@@ -24,10 +24,8 @@ import {
   getCardBackFilter,
   getTrickCleanupDelay,
   loadUIOptions,
-  saveUIOptions,
-  t,
-  UIOptions,
 } from "../utils/uiOptions";
+import { useUIOptions } from "../utils/UIOptionsContext";
 
 function partition<T>(a: T[], cond: (e: T) => boolean): [T[], T[]] {
   return a.reduce(([t, f], e) => cond(e) ? [[...t, e], f] : [t, [...f, e]], [[], []] as [T[], T[]]);
@@ -50,6 +48,20 @@ function rankLabel(rank: number): string {
   return String(rank);
 }
 
+function formatCardLabel(card: Card, lang: string): string {
+  if (card.suit === Suit.Joker) {
+    if (lang === "zh") return card.rank === 2 ? "大王" : "小王";
+    return card.rank === 2 ? "Big Joker" : "Small Joker";
+  }
+  return `${SUIT_SYMBOL[card.suit] || card.suit}${rankLabel(card.rank)}`;
+}
+
+interface CompletedTrickSlot {
+  pid: number;
+  name: string;
+  cards: Card[];
+}
+
 export default function MatchPage() {
   const navigate = useNavigate();
   const { id } = useParams();
@@ -57,6 +69,7 @@ export default function MatchPage() {
   const { state } = useLocation();
   const [name] = useState<string>(state?.name);
   const match = useMemo(() => new MatchResponse(state?.match), [state]);
+  const { options: uiOptions, setOptions: setUiOptions, toggleLanguage, lang, tr } = useUIOptions();
 
   // Redirect to join match if missing required match data
   useEffect(() => {
@@ -64,12 +77,21 @@ export default function MatchPage() {
       navigate(`/joinMatch?match_id=${matchId}`);
   }, [name, navigate, matchId, state]);
 
-  // Viewport tracking
-  const [viewportWidth, setViewportWidth] = useState(window.innerWidth);
+  // Viewport tracking (uses visualViewport when available for accurate mobile Safari/Chrome height)
+  const getViewport = () => ({
+    width: window.visualViewport?.width || window.innerWidth,
+    height: window.visualViewport?.height || window.innerHeight,
+  });
+  const [viewport, setViewport] = useState(getViewport);
+
   useEffect(() => {
-    const resize = () => setViewportWidth(window.innerWidth);
+    const resize = () => setViewport(getViewport());
     window.addEventListener("resize", resize);
-    return () => window.removeEventListener("resize", resize);
+    window.visualViewport?.addEventListener("resize", resize);
+    return () => {
+      window.removeEventListener("resize", resize);
+      window.visualViewport?.removeEventListener("resize", resize);
+    };
   }, []);
 
   // Game states
@@ -83,16 +105,12 @@ export default function MatchPage() {
   const [showLogsModal, setShowLogsModal] = useState(false);
   const [showOptionsModal, setShowOptionsModal] = useState(false);
   const [showCounterModal, setShowCounterModal] = useState(false);
+  const [showLastTrickModal, setShowLastTrickModal] = useState(false);
+  const [lastCompletedTrick, setLastCompletedTrick] = useState<CompletedTrickSlot[]>([]);
   const [trickHistory, setTrickHistory] = useState<TrickRecord[]>([]);
   const [dragPlayActive, setDragPlayActive] = useState(false);
-  const [uiOptions, setUiOptions] = useState<UIOptions>(() => loadUIOptions());
   const [copiedInvite, setCopiedInvite] = useState(false);
   const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
-
-  const handleUiOptionsChange = (next: UIOptions) => {
-    setUiOptions(next);
-    saveUIOptions(next);
-  };
 
   // Countdown tick for turn action timer
   useEffect(() => {
@@ -203,6 +221,15 @@ export default function MatchPage() {
           return player.update({ hand: hand, play: [...player.play, ...play] });
         });
 
+        if (trickCompleted) {
+          const completedSlots: CompletedTrickSlot[] = updated
+            .filter(p => p.play.length > 0)
+            .map(p => ({ pid: p.pid, name: p.name, cards: p.play.map(c => c.card()) }));
+          if (completedSlots.length > 0) {
+            setLastCompletedTrick(completedSlots);
+          }
+        }
+
         setBoard(prev => {
           if (update.score !== undefined)
             addLog(`${winnerName} won the trick${update.score! > prev.score
@@ -301,17 +328,19 @@ export default function MatchPage() {
 
       setPlayers(prev => prev.map(player => player.update({ hand: [], play: [] })));
       setTrickHistory([]);
-        setBoard(prev => {
+      setLastCompletedTrick([]);
+      setBoard(prev => {
         latestTrump = new TrumpState(update.cards, update.rank, Suit.Joker);
         return prev.update({
-        deck: Array.from({ length: update.cards }, (_, i) => new CardState(prev.options, -1 - i)),
-        kitty: [],
-        trash: [],
-        score: 0,
-        trump: latestTrump,
-        activePID: update.activePID,
-        game: GamePhase.Draw,
-      }); });
+          deck: Array.from({ length: update.cards }, (_, i) => new CardState(prev.options, -1 - i)),
+          kitty: [],
+          trash: [],
+          score: 0,
+          trump: latestTrump,
+          activePID: update.activePID,
+          game: GamePhase.Draw,
+        });
+      });
     });
 
     socket.on("match", (obj) => {
@@ -451,14 +480,16 @@ export default function MatchPage() {
         );
         setPlayers(hydratedPlayers);
 
+        latestTrump = new TrumpState(
+          Number(obj.totalCards || 108),
+          Number(obj.trumpRank || 2),
+          (obj.trumpSuit || Suit.Joker) as Suit,
+        );
+
         return prev.update({
           deck: (obj.deck || []).map((c: any) => makeCard(c, opts)),
           kitty: (obj.kitty || []).map((c: any) => makeCard(c, opts)),
-          trump: new TrumpState(
-            Number(obj.totalCards || 108),
-            Number(obj.trumpRank || 2),
-            (obj.trumpSuit || Suit.Joker) as Suit,
-          ),
+          trump: latestTrump,
           score: Number(obj.score || 0),
           activePID: Number(obj.activePid ?? -1),
           kittyPID: Number(obj.kittyPid ?? -1),
@@ -494,7 +525,7 @@ export default function MatchPage() {
   const opponents = players.filter(p => p.pid !== selfPlayer?.pid);
   const pickedCards = selfPlayer?.hand.filter(c => c.next.picked) ?? [];
   const isMyTurn = board.activePID === selfPlayer?.pid;
-  const isMobile = viewportWidth < 768;
+  const isMobile = viewport.width < 768;
 
   const clearSelection = useCallback(() => {
     setPlayers(prev => prev.map(p => p.update({
@@ -548,27 +579,30 @@ export default function MatchPage() {
     }
   };
 
-  const lang = uiOptions.language;
   const animDuration = getAnimationDuration(uiOptions.animationSpeed);
   const backFilter = getCardBackFilter(uiOptions.cardBack);
   const highContrast = uiOptions.deckStyle === "high-contrast";
 
+  const decksCount = Math.max(2, Math.floor((match.settings.seats + 1) / 2));
+  const attackerGoal = 2 * (match.settings.pointsThreshold || 20) * decksCount;
+  const scorePct = Math.min(100, Math.round((board.score / Math.max(attackerGoal, 1)) * 100));
+
   const kittySize = match.settings.seats === 6 ? 6 : 8;
   const phaseLabel =
-    board.match === MatchPhase.Created ? t(lang, "lobby") :
-    board.match === MatchPhase.Paused ? t(lang, "paused") :
-    board.match === MatchPhase.Ended ? t(lang, "matchOver") :
-    board.game === GamePhase.Draw ? (board.deck.length <= kittySize ? t(lang, "bidOrKitty") : t(lang, "drawing")) :
-    board.game === GamePhase.Kitty ? `${t(lang, "hideKitty")} (${kittySize})` :
-    board.game === GamePhase.Play ? t(lang, "playing") :
-    board.game === GamePhase.End ? t(lang, "roundComplete") : t(lang, "waiting");
+    board.match === MatchPhase.Created ? tr("lobby") :
+    board.match === MatchPhase.Paused ? tr("paused") :
+    board.match === MatchPhase.Ended ? tr("matchOver") :
+    board.game === GamePhase.Draw ? (board.deck.length <= kittySize ? tr("bidOrKitty") : tr("drawing")) :
+    board.game === GamePhase.Kitty ? `${tr("hideKitty")} (${kittySize})` :
+    board.game === GamePhase.Play ? tr("playing") :
+    board.game === GamePhase.End ? tr("roundComplete") : tr("waiting");
 
   const trumpLabel =
     board.trump.suit === Suit.Joker || board.trump.suit === Suit.Unknown
-      ? `${t(lang, "noTrump")} (${rankLabel(board.trump.rank || 2)})`
+      ? `${tr("noTrump")} (${rankLabel(board.trump.rank || 2)})`
       : `${SUIT_SYMBOL[board.trump.suit]}${rankLabel(board.trump.rank || 2)}`;
 
-  const trickCardW = isMobile ? 74 : 92;
+  const trickCardW = isMobile ? (viewport.height < 700 ? 60 : 68) : 88;
   const trickCardH = Math.round(trickCardW * 1.4);
 
   const handleDropPlay = (draggedCard: CardState) => {
@@ -595,16 +629,15 @@ export default function MatchPage() {
   const cardCountingEnabled = hasAnyCardCounting(match.settings.cardCounting);
   const counterSummary = useMemo(() => {
     if (!cardCountingEnabled || !selfPlayer) return null;
-    const decks = Math.max(2, Math.floor((match.settings.seats + 1) / 2));
     return computeCardCounter(
       trickHistory,
       board.trump,
-      decks,
+      decksCount,
       players.map(p => p.pid),
       selfPlayer.pid,
       selfPlayer.hand.map(c => c.card())
     );
-  }, [cardCountingEnabled, trickHistory, board.trump, match.settings.seats, players, selfPlayer]);
+  }, [cardCountingEnabled, trickHistory, board.trump, decksCount, players, selfPlayer]);
 
   const canDragPlay =
     board.match === MatchPhase.Started &&
@@ -615,7 +648,7 @@ export default function MatchPage() {
   if (!socket) {
     return (
       <div className="sj-table" style={{ alignItems: "center", justifyContent: "center" }}>
-        <h2>Connecting to Match #{matchId}...</h2>
+        <h2>{tr("connecting")} #{matchId}...</h2>
       </div>
     );
   }
@@ -629,13 +662,16 @@ export default function MatchPage() {
           {board.match >= MatchPhase.Started && (
             <>
               <span className="sj-pill sj-pill-accent" data-testid="trump-badge">
-                Trump: {trumpLabel}
+                {tr("trump")}: {trumpLabel}
               </span>
-              <span className="sj-pill" data-testid="score-badge">
-                Score: {board.score}
+              <span className="sj-pill sj-score-pill" data-testid="score-badge">
+                <span>{tr("score")}: {board.score}/{attackerGoal}</span>
+                <span className="sj-score-track" aria-hidden="true">
+                  <span className="sj-score-fill" style={{ width: `${scorePct}%` }} />
+                </span>
               </span>
               {board.deck.length > 0 && (
-                <span className="sj-pill">Deck: {board.deck.length}</span>
+                <span className="sj-pill">{tr("deck")}: {board.deck.length}</span>
               )}
               {secondsLeft !== null && (
                 <span className={`sj-pill ${secondsLeft <= 5 ? "sj-pill-accent" : ""}`}>
@@ -647,38 +683,51 @@ export default function MatchPage() {
         </div>
 
         <div className="sj-hud-group">
+          <button
+            type="button"
+            className="sj-icon-btn"
+            onClick={toggleLanguage}
+            data-testid="match-lang-toggle"
+          >
+            {lang === "en" ? "中文" : "EN"}
+          </button>
           <button type="button" className="sj-icon-btn" onClick={copyInviteLink}>
-            {copiedInvite ? "✓ Copied" : "Share"}
+            {copiedInvite ? tr("copied") : tr("share")}
           </button>
           {board.kitty.length > 0 && (
             <button type="button" className="sj-icon-btn" onClick={() => setShowKittyModal(true)}>
-              Kitty ({board.kitty.length})
+              {tr("kitty")} ({board.kitty.length})
+            </button>
+          )}
+          {lastCompletedTrick.length > 0 && (
+            <button type="button" className="sj-icon-btn" onClick={() => setShowLastTrickModal(true)}>
+              {tr("lastTrick")}
             </button>
           )}
           {match.settings.logs && (
             <button type="button" className="sj-icon-btn" onClick={() => setShowLogsModal(true)}>
-              Logs
+              {tr("logs")}
             </button>
           )}
           {cardCountingEnabled && board.match >= MatchPhase.Started && (
             <button type="button" className="sj-icon-btn" onClick={() => setShowCounterModal(true)}>
-              🧮 Counter
+              🧮 {!isMobile ? tr("counter") : ""}
             </button>
           )}
           {board.match === MatchPhase.Started && (
             <button type="button" className="sj-icon-btn" onClick={control.pause}>
-              Pause
+              {isMobile ? "⏸" : tr("pause")}
             </button>
           )}
           {board.match === MatchPhase.Paused && (
             <button type="button" className="sj-icon-btn" onClick={control.resume}>
-              {t(lang, "resume")}
+              {tr("resume")}
             </button>
           )}
-          <button type="button" className="sj-icon-btn" onClick={() => setShowOptionsModal(true)} aria-label="UI Options">
+          <button type="button" className="sj-icon-btn" onClick={() => setShowOptionsModal(true)} aria-label={tr("options")}>
             ⚙
           </button>
-          <button type="button" className="sj-icon-btn" onClick={() => navigate("/tutorial")} aria-label="Tutorial">
+          <button type="button" className="sj-icon-btn" onClick={() => navigate("/tutorial")} aria-label={tr("tutorial")}>
             ?
           </button>
         </div>
@@ -701,15 +750,15 @@ export default function MatchPage() {
                   <span className="sj-seat-name">
                     {isWin ? "🏆 " : ""}{p.name}
                   </span>
-                  <span>Lv {rankLabel(p.level)}</span>
+                  <span>{tr("lv")}{rankLabel(p.level)}</span>
                 </div>
                 <div className="sj-seat-row" style={{ opacity: 0.85 }}>
                   <span>
                     {board.match >= MatchPhase.Started
-                      ? `${isKitty ? "🐱 " : ""}${isDef ? "🛡️ Def" : "🗡️ Atk"}`
-                      : "Ready"}
+                      ? `${isKitty ? "🐱" : ""}${isDef ? `🛡️${tr("defenderShort")}` : `🗡️${tr("attackerShort")}`}`
+                      : tr("ready")}
                   </span>
-                  <span>🃏 {p.hand.length}</span>
+                  <span>🃏{p.hand.length}</span>
                 </div>
               </div>
             );
@@ -724,8 +773,8 @@ export default function MatchPage() {
             data-testid="drop-play-zone"
             style={{
               position: "absolute",
-              inset: 12,
-              borderRadius: 16,
+              inset: 10,
+              borderRadius: 14,
               border: "3px dashed var(--sj-accent)",
               background: "rgba(245, 185, 66, 0.14)",
               display: "flex",
@@ -733,51 +782,51 @@ export default function MatchPage() {
               justifyContent: "center",
               pointerEvents: "none",
               zIndex: 25,
-              fontSize: "1.1rem",
+              fontSize: "1.05rem",
               fontWeight: 800,
               color: "var(--sj-accent)",
             }}
           >
             {board.game === GamePhase.Draw
-              ? "⬆ Release to Bid Trump"
+              ? tr("releaseBid")
               : board.game === GamePhase.Kitty
-              ? "⬆ Release to Hide Kitty"
-              : "⬆ Release to Play Card(s)"}
+              ? tr("releaseKitty")
+              : tr("releasePlay")}
           </div>
         )}
         {board.match === MatchPhase.Created ? (
           <div className="sj-lobby-card">
-            <h2 style={{ marginTop: 0 }}>Match #{matchId} Lobby</h2>
+            <h2>{tr("matchLobby")} #{matchId}</h2>
             <p>
-              Waiting for players ({players.length} / {match.settings.seats})
+              {tr("waitingForPlayers")} ({players.length} / {match.settings.seats})
             </p>
-            <ul style={{ listStyle: "none", padding: 0, margin: "12px 0" }}>
+            <ul style={{ listStyle: "none", padding: 0, margin: "10px 0" }}>
               {players.map(p => (
-                <li key={p.pid} style={{ padding: "4px 0", fontWeight: 600 }}>
-                  • {p.name} {p.pid === PID ? "(You)" : ""}
+                <li key={p.pid} style={{ padding: "3px 0", fontWeight: 600 }}>
+                  • {p.name} {p.pid === PID ? tr("youTag") : ""}
                 </li>
               ))}
             </ul>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 8, justifyContent: "center" }}>
               <button type="button" className="sj-action-btn" onClick={control.addAi}>
-                + Add AaronAI
+                {tr("addAi")}
               </button>
               <button type="button" className="sj-action-btn accent" onClick={fillWithAi}>
-                Fill with AI &amp; Start
+                {tr("fillAi")}
               </button>
               <button type="button" className="sj-action-btn secondary" onClick={copyInviteLink}>
-                {copiedInvite ? "✓ Link Copied" : "Copy Invite Link"}
+                {copiedInvite ? tr("copied") : tr("copyInvite")}
               </button>
               <button type="button" className="sj-action-btn danger" onClick={control.leave}>
-                Leave
+                {tr("leave")}
               </button>
             </div>
           </div>
         ) : (
           <>
             {board.calledCards.length > 0 && (
-              <div className="sj-pill sj-pill-accent" style={{ marginBottom: 8 }}>
-                Partner Card:{" "}
+              <div className="sj-pill sj-pill-accent" style={{ marginBottom: 6 }}>
+                {tr("partnerCard")}:{" "}
                 {board.calledCards
                   .map(c => `${SUIT_SYMBOL[c.suit] || c.suit}${rankLabel(c.rank)} (#${c.occurrence}${c.found ? " ✓" : ""})`)
                   .join(", ")}
@@ -802,15 +851,27 @@ export default function MatchPage() {
                   />
                   <span className="sj-pill sj-pill-accent">
                     {board.deck.length <= kittySize
-                      ? `Tap to Claim Kitty (${board.deck.length})`
-                      : `Tap to Draw (${board.deck.length})`}
+                      ? `${tr("tapClaimKitty")} (${board.deck.length})`
+                      : `${tr("tapDrawCard")} (${board.deck.length})`}
                   </span>
                 </div>
               </div>
             )}
 
+            {board.game === GamePhase.Draw && board.deck.length <= kittySize && (
+              <div className="sj-pill" style={{ marginTop: 6, opacity: 0.9 }}>
+                {tr("bidWindowHint")}
+              </div>
+            )}
+
+            {board.game === GamePhase.Kitty && isMyTurn && (
+              <div className="sj-pill sj-pill-accent" style={{ marginBottom: 8 }}>
+                {tr("kittyHint")} ({pickedCards.length}/{kittySize})
+              </div>
+            )}
+
             {/* Played cards / Current trick */}
-            <div className="sj-trick-grid" style={{ marginTop: board.game === GamePhase.Draw ? 12 : 0 }}>
+            <div className="sj-trick-grid" style={{ marginTop: board.game === GamePhase.Draw ? 8 : 0 }}>
               {players.filter(p => p.play.length > 0).map(p => (
                 <div
                   key={p.pid}
@@ -827,7 +888,7 @@ export default function MatchPage() {
                         style={{
                           width: trickCardW,
                           height: trickCardH,
-                          marginLeft: i === 0 ? 0 : -Math.round(trickCardW * 0.55),
+                          marginLeft: i === 0 ? 0 : -Math.round(trickCardW * 0.52),
                         }}
                         src={require(`../assets/${card.png()}`)}
                         alt={card.card().toString()}
@@ -845,32 +906,32 @@ export default function MatchPage() {
       {selfPlayer && (
         <section className="sj-hand-shell">
           <div className="sj-self-bar">
-            <div className="sj-hud-group">
-              <strong>
-                {selfPlayer.name} {match.settings.debug ? `(Controlling)` : ""}
+            <div className="sj-hud-group" style={{ flexWrap: "nowrap", overflow: "hidden" }}>
+              <strong style={{ whiteSpace: "nowrap" }}>
+                {selfPlayer.name} {match.settings.debug ? tr("controllingTag") : ""}
               </strong>
               {board.match >= MatchPhase.Started && (
                 <>
                   <span className="sj-pill">
                     {board.kittyPID === selfPlayer.pid ? "🐱 " : ""}
-                    {board.defenders.includes(selfPlayer.pid) ? "🛡️ Defender" : "🗡️ Attacker"}
+                    {board.defenders.includes(selfPlayer.pid) ? `🛡️ ${tr("defender")}` : `🗡️ ${tr("attacker")}`}
                   </span>
-                  <span className="sj-pill">Lv {rankLabel(selfPlayer.level)}</span>
+                  <span className="sj-pill">{tr("lv")}{rankLabel(selfPlayer.level)}</span>
                 </>
               )}
               {isMyTurn && board.match === MatchPhase.Started && (
                 <span className="sj-pill sj-pill-turn" data-testid="your-turn-badge">
-                  YOUR TURN
+                  {tr("yourTurn")}
                 </span>
               )}
             </div>
-            <div className="sj-hud-group">
-              {pickedCards.length > 0 && (
+            <div className="sj-hud-group" style={{ flexWrap: "nowrap" }}>
+              {pickedCards.length > 0 && !isMobile && (
                 <span className="sj-pill sj-pill-accent">
-                  Selected ({pickedCards.length}): {pickedCards.map(c => c.card().toString()).join(" ")}
+                  {tr("selected")} ({pickedCards.length}): {pickedCards.map(c => formatCardLabel(c.card(), lang)).join(" ")}
                 </span>
               )}
-              <span className="sj-pill">Hand: {selfPlayer.hand.length}</span>
+              <span className="sj-pill">{tr("hand")}: {selfPlayer.hand.length}</span>
             </div>
           </div>
 
@@ -878,7 +939,8 @@ export default function MatchPage() {
             <ResponsiveHand
               cards={selfPlayer.hand}
               trump={board.trump}
-              viewportWidth={viewportWidth}
+              viewportWidth={viewport.width}
+              viewportHeight={viewport.height}
               onPick={(card) => control.pick(card)}
               onDropPlay={handleDropPlay}
               onDragActiveChange={setDragPlayActive}
@@ -887,6 +949,7 @@ export default function MatchPage() {
               highContrast={highContrast}
               fanOut={uiOptions.fanOut}
               dockZoom={uiOptions.dockZoom}
+              trumpBadgeChar={tr("trumpBadgeChar")}
             />
           )}
 
@@ -895,7 +958,7 @@ export default function MatchPage() {
             <div className="sj-actions">
               {board.match === MatchPhase.Paused && (
                 <button type="button" className="sj-action-btn accent" onClick={control.resume}>
-                  Resume Match
+                  {tr("resumeMatch")}
                 </button>
               )}
 
@@ -907,7 +970,7 @@ export default function MatchPage() {
                     disabled={!isMyTurn}
                     onClick={control.draw}
                   >
-                    {board.deck.length <= kittySize ? `Claim Kitty (${board.deck.length})` : "Draw Card"}
+                    {board.deck.length <= kittySize ? `${tr("claimKitty")} (${board.deck.length})` : tr("drawCard")}
                   </button>
                   <button
                     type="button"
@@ -915,7 +978,7 @@ export default function MatchPage() {
                     disabled={pickedCards.length === 0}
                     onClick={control.bid}
                   >
-                    Bid Trump ({pickedCards.length})
+                    {tr("bidTrump")} ({pickedCards.length})
                   </button>
                 </>
               )}
@@ -927,7 +990,7 @@ export default function MatchPage() {
                   disabled={!isMyTurn || pickedCards.length !== kittySize}
                   onClick={control.hide}
                 >
-                  Hide Kitty ({pickedCards.length}/{kittySize})
+                  {tr("hideKitty")} ({pickedCards.length}/{kittySize})
                 </button>
               )}
 
@@ -939,7 +1002,7 @@ export default function MatchPage() {
                     disabled={!isMyTurn || pickedCards.length === 0}
                     onClick={control.play}
                   >
-                    Play ({pickedCards.length})
+                    {tr("play")} ({pickedCards.length})
                   </button>
                   {match.settings.chaoDi && board.trash.length === 0 && (
                     <button
@@ -948,7 +1011,7 @@ export default function MatchPage() {
                       disabled={pickedCards.length < 2}
                       onClick={control.bid}
                     >
-                      Chao Di (抄底)
+                      {tr("chaoDiBtn")}
                     </button>
                   )}
                 </>
@@ -956,25 +1019,25 @@ export default function MatchPage() {
 
               {board.match === MatchPhase.Started && board.game === GamePhase.End && (
                 <button type="button" className="sj-action-btn accent" onClick={control.next}>
-                  Next Game
+                  {tr("nextGame")}
                 </button>
               )}
 
               {board.match === MatchPhase.Started && board.game === GamePhase.Waiting && (
                 <button type="button" className="sj-action-btn secondary" disabled>
-                  Waiting for other players...
+                  {tr("waitingOthers")}
                 </button>
               )}
 
               {board.match === MatchPhase.Ended && (
                 <button type="button" className="sj-action-btn accent" onClick={() => navigate('/')}>
-                  Match Ended · Back Home
+                  {tr("matchEndedHome")}
                 </button>
               )}
 
               {pickedCards.length > 0 && (
                 <button type="button" className="sj-action-btn secondary" onClick={clearSelection}>
-                  Clear
+                  {tr("clear")}
                 </button>
               )}
             </div>
@@ -987,7 +1050,7 @@ export default function MatchPage() {
         <div className="sj-modal-backdrop" onClick={() => setShowKittyModal(false)}>
           <div className="sj-modal" onClick={(e) => e.stopPropagation()}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <h3 style={{ margin: 0 }}>Hidden Kitty ({board.kitty.length})</h3>
+              <h3 style={{ margin: 0 }}>{tr("hiddenKitty")} ({board.kitty.length})</h3>
               <button type="button" className="sj-icon-btn" onClick={() => setShowKittyModal(false)}>✕</button>
             </div>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 8, justifyContent: "center", marginTop: 14 }}>
@@ -1005,12 +1068,50 @@ export default function MatchPage() {
         </div>
       )}
 
+      {/* Previous Trick Modal */}
+      {showLastTrickModal && (
+        <div className="sj-modal-backdrop" onClick={() => setShowLastTrickModal(false)}>
+          <div className="sj-modal" onClick={(e) => e.stopPropagation()}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <h3 style={{ margin: 0 }}>{tr("previousTrick")}</h3>
+              <button type="button" className="sj-icon-btn" onClick={() => setShowLastTrickModal(false)}>✕</button>
+            </div>
+            {lastCompletedTrick.length === 0 ? (
+              <p style={{ marginTop: 12 }}>{tr("noPreviousTrick")}</p>
+            ) : (
+              <div className="sj-trick-grid" style={{ marginTop: 14 }}>
+                {lastCompletedTrick.map(slot => (
+                  <div key={slot.pid} className="sj-trick-slot">
+                    <span className="sj-trick-label">{slot.name}</span>
+                    <div className="sj-trick-cards">
+                      {slot.cards.map((card, i) => (
+                        <img
+                          key={card.id}
+                          className="sj-card-img"
+                          style={{
+                            width: trickCardW,
+                            height: trickCardH,
+                            marginLeft: i === 0 ? 0 : -Math.round(trickCardW * 0.52),
+                          }}
+                          src={require(`../assets/${card.suit}${card.rank}.png`)}
+                          alt={card.toString()}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Logs Modal */}
       {showLogsModal && (
         <div className="sj-modal-backdrop" onClick={() => setShowLogsModal(false)}>
           <div className="sj-modal" onClick={(e) => e.stopPropagation()}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <h3 style={{ margin: 0 }}>Game Logs</h3>
+              <h3 style={{ margin: 0 }}>{tr("gameLogs")}</h3>
               <button type="button" className="sj-icon-btn" onClick={() => setShowLogsModal(false)}>✕</button>
             </div>
             <ul style={{ marginTop: 12, paddingLeft: 18 }}>
@@ -1025,7 +1126,7 @@ export default function MatchPage() {
       {showOptionsModal && (
         <UIOptionsModal
           options={uiOptions}
-          onChange={handleUiOptionsChange}
+          onChange={setUiOptions}
           onClose={() => setShowOptionsModal(false)}
         />
       )}

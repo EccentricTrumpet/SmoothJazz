@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { loadUIOptions } from "../utils/uiOptions";
+import { useUIOptions } from "../utils/UIOptionsContext";
 
 interface TutorialCard {
   id: string;
@@ -133,7 +133,8 @@ const SCENARIOS: Scenario[] = [
 ];
 
 export default function TutorialPage() {
-  const isZh = loadUIOptions().language === "zh";
+  const { lang, toggleLanguage } = useUIOptions();
+  const isZh = lang === "zh";
   const [tab, setTab] = useState<"interactive" | "guide">("interactive");
   const [step, setStep] = useState(0);
   const [selected, setSelected] = useState<string[]>([]);
@@ -170,9 +171,14 @@ export default function TutorialPage() {
 
   return (
     <div className="sj-page" style={{ maxWidth: 740 }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
-        <h1 style={{ margin: 0 }}>{isZh ? "升级新手教程" : "Sheng Ji Tutorial"}</h1>
-        <Link to="/">{isZh ? "返回首页" : "Home"}</Link>
+      <div className="sj-topbar">
+        <h1 style={{ margin: 0, fontSize: "1.6rem" }}>{isZh ? "升级新手教程" : "Sheng Ji Tutorial"}</h1>
+        <div className="sj-topbar-actions">
+          <button type="button" className="secondary outline sj-lang-btn" onClick={toggleLanguage}>
+            {isZh ? "EN" : "中文"}
+          </button>
+          <Link to="/">{isZh ? "返回首页" : "Home"}</Link>
+        </div>
       </div>
 
       <div className="sj-btn-grid" style={{ marginBottom: 20 }}>

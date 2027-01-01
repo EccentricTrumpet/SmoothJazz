@@ -41,5 +41,9 @@ export class TrumpState {
     }
 
     orderOf = (c: CardState) => (this.order.get(`${c.suit}${c.rank}`) ?? 0)*this.size + c.id;
+    isTrump = (c: CardState) =>
+        c.suit === Suit.Joker ||
+        c.rank === this.rank ||
+        (this.suit !== Suit.Joker && this.suit !== Suit.Unknown && c.suit === this.suit);
     update = (suit?: Suit) => new TrumpState(this.size, this.rank, suit ?? this.suit);
 }

@@ -2,6 +2,7 @@ import { motion } from "framer-motion";
 import { FC, useEffect } from "react";
 import { ErrorState } from "../abstractions/states";
 import { Styles } from "../Constants";
+import { useUIOptions } from "../utils/UIOptionsContext";
 import { BackdropComponent } from "./BackdropComponent";
 
 const dropIn = {
@@ -12,7 +13,8 @@ const dropIn = {
 
 interface Inputs { error: ErrorState; onClose: () => void; }
 export const Error: FC<Inputs> = ({ error, onClose }) => {
-  // Close on space bar
+  const { tr } = useUIOptions();
+  // Close on Escape
   useEffect(() => {
     const esc = (e: KeyboardEvent) => e.key === 'Escape' ? onClose() : console.log();
     document.addEventListener('keydown', esc);
@@ -40,12 +42,12 @@ export const Error: FC<Inputs> = ({ error, onClose }) => {
         <h2>{error.title}</h2>
         <h4>{error.message}</h4>
         <motion.button
-          whileHover={{ scale: 1.1 }}
-          whileTap={{ scale: 0.9 }}
+          whileHover={{ scale: 1.05 }}
+          whileTap={{ scale: 0.95 }}
           onClick={onClose}
           style={{ width: "fit-content" }}
         >
-          Close
+          {tr("close")}
         </motion.button>
       </motion.div>
     </BackdropComponent>

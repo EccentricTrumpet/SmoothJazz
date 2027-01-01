@@ -446,14 +446,14 @@ html, body, #root {
 
 .sj-trump-tag {
   position: absolute;
-  top: 2px;
-  right: 3px;
-  background: #d97706;
+  top: 40px;
+  left: 3px;
+  background: linear-gradient(135deg, #f59e0b, #d97706);
   color: #ffffff;
   font-size: 10px;
   font-weight: 800;
   line-height: 1;
-  padding: 2px 3px;
+  padding: 2px 4px;
   border-radius: 4px;
   pointer-events: none;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
