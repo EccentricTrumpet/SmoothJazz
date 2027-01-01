@@ -1,53 +1,83 @@
 import { motion } from "framer-motion";
 import { FC, useEffect } from "react";
 import { ErrorState } from "../abstractions/states";
-import { Styles } from "../Constants";
-import { BackdropComponent } from "./BackdropComponent";
-
-const dropIn = {
-  hidden: { y: "-100vh", opacity: 0 },
-  visible: { y: "0", opacity: 1, transition: { type: "spring", damping: 25, stiffness: 500 } },
-  exit: { y: "100vh", opacity: 0 },
-}
+import { translateServerError } from "../utils/uiOptions";
+import { useUIOptions } from "../utils/UIOptionsContext";
 
 interface Inputs { error: ErrorState; onClose: () => void; }
 export const Error: FC<Inputs> = ({ error, onClose }) => {
-  // Close on space bar
+  const { lang, tr } = useUIOptions();
+  const translated = translateServerError(lang, error.title, error.message);
+
+  // Close on Escape and auto-dismiss after 5 seconds
   useEffect(() => {
-    const esc = (e: KeyboardEvent) => e.key === 'Escape' ? onClose() : console.log();
+    const esc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
     document.addEventListener('keydown', esc);
-    return () => document.removeEventListener('keydown', esc);
+    const timer = window.setTimeout(onClose, 5000);
+    return () => {
+      document.removeEventListener('keydown', esc);
+      window.clearTimeout(timer);
+    };
   }, [onClose]);
 
   return (
-    <BackdropComponent onClick={onClose}>
-      <motion.div
-        onClick={e => e.stopPropagation()}
+    <motion.div
+      role="alert"
+      data-testid="error-banner"
+      initial={{ y: -32, opacity: 0 }}
+      animate={{ y: 0, opacity: 1 }}
+      exit={{ y: -24, opacity: 0 }}
+      transition={{ duration: 0.18 }}
+      style={{
+        position: "fixed",
+        top: 10,
+        left: 0,
+        right: 0,
+        margin: "0 auto",
+        zIndex: 250,
+        width: "min(440px, 92vw)",
+        background: "linear-gradient(135deg, #b91c1c, #991b1b)",
+        color: "#ffffff",
+        border: "2px solid #fca5a5",
+        borderRadius: 14,
+        padding: "12px 14px",
+        boxShadow: "0 12px 32px rgba(0, 0, 0, 0.55)",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "space-between",
+        gap: 12,
+      }}
+    >
+      <div style={{ minWidth: 0 }}>
+        <div style={{ fontWeight: 800, fontSize: "0.95rem", lineHeight: 1.25 }}>
+          ⚠ {translated.title}
+        </div>
+        <div style={{ fontSize: "0.85rem", opacity: 0.95, marginTop: 2, lineHeight: 1.3 }}>
+          {translated.message}
+        </div>
+      </div>
+      <button
+        type="button"
+        data-testid="error-close-btn"
+        onClick={onClose}
         style={{
-          ...Styles.center,
-          width: "clamp(50%, 700px, 90%)",
-          height: "min(50%, 300px)",
-          margin: "auto",
-          flexDirection: "column",
-          background: "linear-gradient(10deg, var(--primary), var(--primary-hover))",
-          borderRadius: "12px",
+          margin: 0,
+          padding: "6px 12px",
+          width: "auto",
+          flex: "0 0 auto",
+          borderRadius: 8,
+          background: "rgba(255, 255, 255, 0.2)",
+          border: "1px solid rgba(255, 255, 255, 0.45)",
+          color: "#ffffff",
+          fontWeight: 700,
+          fontSize: "0.82rem",
+          cursor: "pointer",
         }}
-        variants={dropIn}
-        initial="hidden"
-        animate="visible"
-        exit="exit"
       >
-        <h2>{error.title}</h2>
-        <h4>{error.message}</h4>
-        <motion.button
-          whileHover={{ scale: 1.1 }}
-          whileTap={{ scale: 0.9 }}
-          onClick={onClose}
-          style={{ width: "fit-content" }}
-        >
-          Close
-        </motion.button>
-      </motion.div>
-    </BackdropComponent>
-  )
-}
+        {tr("close")}
+      </button>
+    </motion.div>
+  );
+};

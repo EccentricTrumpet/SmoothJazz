@@ -1,5 +1,5 @@
 import { AnimatePresence } from "framer-motion";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { Manager, Socket } from "socket.io-client";
 import { Card, IControl } from "../abstractions";
@@ -9,7 +9,7 @@ import { BoardState, CardState, ErrorState, PlayerState, TrumpState } from "../a
 import {
   CardsUpdate, EndUpdate, ErrorUpdate, MatchUpdate, PlayerUpdate, StartUpdate, TeamUpdate
 } from "../abstractions/updates";
-import { CardCounterModal, Error, ResponsiveHand, UIOptionsModal } from "../components";
+import { CardCounterModal, Error, PlayingCard, ResponsiveHand, UIOptionsModal } from "../components";
 import { STATUS_CODES } from "../Constants";
 import {
   computeCardCounter,
@@ -18,16 +18,14 @@ import {
   TrickRecord,
 } from "../utils/cardCounter";
 import { perfMonitor } from "../utils/perf";
+import { suggestKittyCards, suggestPlayCards } from "../utils/playSuggestion";
 import { getBasePath, socketConfig } from "../utils/basePath";
 import {
   getAnimationDuration,
-  getCardBackFilter,
   getTrickCleanupDelay,
   loadUIOptions,
-  saveUIOptions,
-  t,
-  UIOptions,
 } from "../utils/uiOptions";
+import { useUIOptions } from "../utils/UIOptionsContext";
 
 function partition<T>(a: T[], cond: (e: T) => boolean): [T[], T[]] {
   return a.reduce(([t, f], e) => cond(e) ? [[...t, e], f] : [t, [...f, e]], [[], []] as [T[], T[]]);
@@ -50,6 +48,20 @@ function rankLabel(rank: number): string {
   return String(rank);
 }
 
+function formatCardLabel(card: Card, lang: string): string {
+  if (card.suit === Suit.Joker) {
+    if (lang === "zh") return card.rank === 2 ? "大王" : "小王";
+    return card.rank === 2 ? "Big Joker" : "Small Joker";
+  }
+  return `${SUIT_SYMBOL[card.suit] || card.suit}${rankLabel(card.rank)}`;
+}
+
+interface CompletedTrickSlot {
+  pid: number;
+  name: string;
+  cards: Card[];
+}
+
 export default function MatchPage() {
   const navigate = useNavigate();
   const { id } = useParams();
@@ -57,6 +69,7 @@ export default function MatchPage() {
   const { state } = useLocation();
   const [name] = useState<string>(state?.name);
   const match = useMemo(() => new MatchResponse(state?.match), [state]);
+  const { options: uiOptions, setOptions: setUiOptions, toggleLanguage, lang, tr } = useUIOptions();
 
   // Redirect to join match if missing required match data
   useEffect(() => {
@@ -64,12 +77,21 @@ export default function MatchPage() {
       navigate(`/joinMatch?match_id=${matchId}`);
   }, [name, navigate, matchId, state]);
 
-  // Viewport tracking
-  const [viewportWidth, setViewportWidth] = useState(window.innerWidth);
+  // Viewport tracking (uses visualViewport when available for accurate mobile Safari/Chrome height)
+  const getViewport = () => ({
+    width: window.visualViewport?.width || window.innerWidth,
+    height: window.visualViewport?.height || window.innerHeight,
+  });
+  const [viewport, setViewport] = useState(getViewport);
+
   useEffect(() => {
-    const resize = () => setViewportWidth(window.innerWidth);
+    const resize = () => setViewport(getViewport());
     window.addEventListener("resize", resize);
-    return () => window.removeEventListener("resize", resize);
+    window.visualViewport?.addEventListener("resize", resize);
+    return () => {
+      window.removeEventListener("resize", resize);
+      window.visualViewport?.removeEventListener("resize", resize);
+    };
   }, []);
 
   // Game states
@@ -83,16 +105,13 @@ export default function MatchPage() {
   const [showLogsModal, setShowLogsModal] = useState(false);
   const [showOptionsModal, setShowOptionsModal] = useState(false);
   const [showCounterModal, setShowCounterModal] = useState(false);
+  const [showLastTrickModal, setShowLastTrickModal] = useState(false);
+  const [showHelpModal, setShowHelpModal] = useState(false);
+  const [lastCompletedTrick, setLastCompletedTrick] = useState<CompletedTrickSlot[]>([]);
   const [trickHistory, setTrickHistory] = useState<TrickRecord[]>([]);
   const [dragPlayActive, setDragPlayActive] = useState(false);
-  const [uiOptions, setUiOptions] = useState<UIOptions>(() => loadUIOptions());
   const [copiedInvite, setCopiedInvite] = useState(false);
   const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
-
-  const handleUiOptionsChange = (next: UIOptions) => {
-    setUiOptions(next);
-    saveUIOptions(next);
-  };
 
   // Countdown tick for turn action timer
   useEffect(() => {
@@ -147,6 +166,20 @@ export default function MatchPage() {
 
     let currentTrick: TrickRecord | null = null;
     let latestTrump = new TrumpState();
+    let queueGeneration = 0;
+    let playQueue: Promise<void> = Promise.resolve();
+
+    const enqueuePlayAction = (fn: (gen: number) => Promise<void>) => {
+      const gen = queueGeneration;
+      playQueue = playQueue
+        .then(async () => {
+          if (gen !== queueGeneration) return;
+          await fn(gen);
+        })
+        .catch((err) => {
+          console.error("Failed processing queued play event:", err);
+        });
+    };
 
     const recordTrickPlay = (pid: number, cards: Card[], trickCompleted: boolean) => {
       if (!currentTrick) {
@@ -203,6 +236,15 @@ export default function MatchPage() {
           return player.update({ hand: hand, play: [...player.play, ...play] });
         });
 
+        if (trickCompleted) {
+          const completedSlots: CompletedTrickSlot[] = updated
+            .filter(p => p.play.length > 0)
+            .map(p => ({ pid: p.pid, name: p.name, cards: p.play.map(c => c.card()) }));
+          if (completedSlots.length > 0) {
+            setLastCompletedTrick(completedSlots);
+          }
+        }
+
         setBoard(prev => {
           if (update.score !== undefined)
             addLog(`${winnerName} won the trick${update.score! > prev.score
@@ -214,22 +256,25 @@ export default function MatchPage() {
       });
     };
 
-    const cleanupTrickAsync = async (score?: number, activePID?: number) => {
+    const cleanupTrickAsync = async (gen: number, score?: number, activePID?: number) => {
       await new Promise(f => setTimeout(f, getTrickCleanupDelay(loadUIOptions().animationSpeed)));
+      if (gen !== queueGeneration) return;
 
-      setPlayers(prev => {
-        const trash: CardState[] = [];
-        const nextPlayers = prev.map(player => {
-          player.play.forEach(card => trash.push(card.reset({ turn: 0 })));
+      setPlayers(prev =>
+        prev.map(player => {
+          player.play.forEach(card => card.reset({ turn: 0 }));
           return player.update({ play: [] });
-        });
+        })
+      );
 
-        setBoard(prev => prev.update({
-          trash: [...prev.trash, ...trash], activePID: activePID, winnerPID: -1, score: score
-        }));
+      setBoard(prev => prev.update({
+        activePID: activePID,
+        winnerPID: -1,
+        score: score,
+      }));
 
-        return nextPlayers;
-      });
+      // Brief render frame pause so Trick N clears cleanly before any queued Trick N+1 lead renders
+      await new Promise(f => setTimeout(f, 60));
     };
 
     const withdrawPlaying = (ignorePlayer: number | undefined = undefined) => {
@@ -280,9 +325,13 @@ export default function MatchPage() {
 
       setPlayers(prev => {
         if (prev.some(p => p.pid === update.PID)) return prev;
-        const south = update.PID === thisPID ? prev.length : prev.findIndex(p => p.pid === thisPID);
-        const seat = seatOf(prev.length, south, match.settings.seats);
-        return [...prev, new PlayerState(update.PID, update.name, update.level, seat)];
+        const merged = [...prev, new PlayerState(update.PID, update.name, update.level, seatOf(0, 0, match.settings.seats))];
+        merged.sort((a, b) => a.pid - b.pid);
+        const south = merged.findIndex(p => p.pid === thisPID);
+        for (let i = 0; i < merged.length; i++) {
+          merged[i].seat = seatOf(i, south, match.settings.seats);
+        }
+        return merged;
       });
     });
 
@@ -296,22 +345,25 @@ export default function MatchPage() {
     });
 
     socket.on("start", (obj) => {
+      queueGeneration += 1;
       const update = new StartUpdate(obj);
       addLog(`Level ${rankLabel(update.rank)} game started`);
 
       setPlayers(prev => prev.map(player => player.update({ hand: [], play: [] })));
       setTrickHistory([]);
-        setBoard(prev => {
+      setLastCompletedTrick([]);
+      setBoard(prev => {
         latestTrump = new TrumpState(update.cards, update.rank, Suit.Joker);
         return prev.update({
-        deck: Array.from({ length: update.cards }, (_, i) => new CardState(prev.options, -1 - i)),
-        kitty: [],
-        trash: [],
-        score: 0,
-        trump: latestTrump,
-        activePID: update.activePID,
-        game: GamePhase.Draw,
-      }); });
+          deck: Array.from({ length: update.cards }, (_, i) => new CardState(prev.options, -1 - i)),
+          kitty: [],
+          trash: [],
+          score: 0,
+          trump: latestTrump,
+          activePID: update.activePID,
+          game: GamePhase.Draw,
+        });
+      });
     });
 
     socket.on("match", (obj) => {
@@ -386,48 +438,55 @@ export default function MatchPage() {
       });
     });
 
-    socket.on("play", async (obj) => {
+    socket.on("play", (obj) => {
       const update = new CardsUpdate(obj);
-      playCards(update);
+      enqueuePlayAction(async (gen) => {
+        playCards(update);
 
-      if (update.score === undefined) {
-        setBoard(prev => prev.update({ activePID: update.nextPID }));
-      } else {
-        await cleanupTrickAsync(update.score, update.nextPID);
-      }
+        if (update.score === undefined) {
+          setBoard(prev => prev.update({ activePID: update.nextPID }));
+        } else {
+          await cleanupTrickAsync(gen, update.score, update.nextPID);
+        }
+      });
     });
 
-    socket.on("end", async (obj) => {
+    socket.on("end", (obj) => {
       const update = new EndUpdate(obj);
-      playCards(update.play);
-      await cleanupTrickAsync(update.play.score);
-      await new Promise(f => setTimeout(f, 850));
+      enqueuePlayAction(async (gen) => {
+        playCards(update.play);
+        await cleanupTrickAsync(gen, update.play.score);
+        if (gen !== queueGeneration) return;
+        await new Promise(f => setTimeout(f, 850));
+        if (gen !== queueGeneration) return;
 
-      const kittyCards = toCardDict(update.kitty.cards);
-      setBoard(prev => {
-        prev.kitty.forEach(card => card.update(kittyCards.get(card.id)));
-        setPlayers(prevPlayers => prevPlayers.map(player => {
-          if (player.pid === update.kitty.pid) {
-            const pName = prevPlayers.find(p => p.pid === update.kitty.pid)?.name;
-            addLog(`${pName}'s kitty: ${update.kitty.cards.map(c => c.toString()).join(", ")}`);
-            addLog(`${prev.defenders.includes(update.kitty.nextPID!) ? "Defenders" : "Attackers"} won (score: ${update.kitty.score})`);
-          }
-          return player.update({
-            level: update.levels.get(player.pid),
-            play: player.pid === update.kitty.pid ? prev.kitty : player.play
+        const kittyCards = toCardDict(update.kitty.cards);
+        setBoard(prev => {
+          prev.kitty.forEach(card => card.update(kittyCards.get(card.id)));
+          setPlayers(prevPlayers => prevPlayers.map(player => {
+            if (player.pid === update.kitty.pid) {
+              const pName = prevPlayers.find(p => p.pid === update.kitty.pid)?.name;
+              addLog(`${pName}'s kitty: ${update.kitty.cards.map(c => c.toString()).join(", ")}`);
+              addLog(`${prev.defenders.includes(update.kitty.nextPID!) ? "Defenders" : "Attackers"} won (score: ${update.kitty.score})`);
+            }
+            return player.update({
+              level: update.levels.get(player.pid),
+              play: player.pid === update.kitty.pid ? prev.kitty : player.play
+            });
+          }));
+
+          return prev.update({
+            kitty: [],
+            activePID: update.kitty.nextPID,
+            game: GamePhase.End,
+            score: update.kitty.score,
           });
-        }));
-
-        return prev.update({
-          kitty: [],
-          activePID: update.kitty.nextPID,
-          game: GamePhase.End,
-          score: update.kitty.score,
         });
       });
     });
 
     socket.on("sync", (obj) => {
+      queueGeneration += 1;
       const viewerPid = Number(obj.viewerPid);
       thisPID = viewerPid;
       setPID(viewerPid);
@@ -451,14 +510,16 @@ export default function MatchPage() {
         );
         setPlayers(hydratedPlayers);
 
+        latestTrump = new TrumpState(
+          Number(obj.totalCards || 108),
+          Number(obj.trumpRank || 2),
+          (obj.trumpSuit || Suit.Joker) as Suit,
+        );
+
         return prev.update({
           deck: (obj.deck || []).map((c: any) => makeCard(c, opts)),
           kitty: (obj.kitty || []).map((c: any) => makeCard(c, opts)),
-          trump: new TrumpState(
-            Number(obj.totalCards || 108),
-            Number(obj.trumpRank || 2),
-            (obj.trumpSuit || Suit.Joker) as Suit,
-          ),
+          trump: latestTrump,
           score: Number(obj.score || 0),
           activePID: Number(obj.activePid ?? -1),
           kittyPID: Number(obj.kittyPid ?? -1),
@@ -484,6 +545,7 @@ export default function MatchPage() {
     socket.emit("join", new JoinEvent(Number(matchId), name));
 
     return () => {
+      queueGeneration += 1;
       ["timer", "sync", "end", "play", "chao_di", "kitty", "bid", "draw", "match", "start", "join", "leave", "error"]
         .forEach(ev => socket.off(ev));
     };
@@ -491,10 +553,61 @@ export default function MatchPage() {
 
   const controlledPid = match.settings.debug && board.activePID >= 0 ? board.activePID : PID;
   const selfPlayer = players.find(p => p.pid === controlledPid) || players.find(p => p.pid === PID);
-  const opponents = players.filter(p => p.pid !== selfPlayer?.pid);
-  const pickedCards = selfPlayer?.hand.filter(c => c.next.picked) ?? [];
+  const pickedCards = useMemo(
+    () => selfPlayer?.hand.filter(c => c.next.picked) ?? [],
+    [selfPlayer]
+  );
   const isMyTurn = board.activePID === selfPlayer?.pid;
-  const isMobile = viewportWidth < 768;
+  const isMobile = viewport.width < 768;
+
+  // Spatial seating relative to selfPlayer (South):
+  // Counter-clockwise order: +1 = Right (下家), opposite = Across (对家), -1 = Left (上家)
+  type CompassPos = "across" | "left" | "right" | "self";
+  const seatBuckets = useMemo(() => {
+    const across: PlayerState[] = [];
+    const left: PlayerState[] = [];
+    const right: PlayerState[] = [];
+    const posByPid = new Map<number, CompassPos>();
+
+    const ordered = [...players].sort((a, b) => a.pid - b.pid);
+    const n = ordered.length;
+    const selfIdx = selfPlayer ? ordered.findIndex(p => p.pid === selfPlayer.pid) : 0;
+    if (selfPlayer) posByPid.set(selfPlayer.pid, "self");
+
+    if (n > 1 && selfIdx >= 0) {
+      const sideCount = n <= 4 ? 1 : Math.max(1, Math.floor((n - 1) / 3));
+      for (let offset = 1; offset < n; offset++) {
+        const p = ordered[(selfIdx + offset) % n];
+        if (offset <= sideCount) {
+          right.push(p);
+          posByPid.set(p.pid, "right");
+        } else if (offset >= n - sideCount) {
+          left.unshift(p);
+          posByPid.set(p.pid, "left");
+        } else {
+          across.unshift(p);
+          posByPid.set(p.pid, "across");
+        }
+      }
+    }
+    return { across, left, right, posByPid };
+  }, [players, selfPlayer]);
+
+  const isConfirmedTeammate = useCallback((p: PlayerState): boolean => {
+    if (!selfPlayer || p.pid === selfPlayer.pid || board.match < MatchPhase.Started) return false;
+    const selfIsDef = board.defenders.includes(selfPlayer.pid);
+    const pIsDef = board.defenders.includes(p.pid);
+    if (!match.settings.fluidPartnerships) {
+      return selfIsDef === pIsDef;
+    }
+    if (selfIsDef && pIsDef) return true;
+    const allFound = board.calledCards.length > 0 && board.calledCards.every(c => c.found);
+    return allFound && selfIsDef === pIsDef;
+  }, [selfPlayer, board.match, board.defenders, board.calledCards, match.settings.fluidPartnerships]);
+
+  const confirmedTeammates = players.filter(p => isConfirmedTeammate(p));
+  const kittyPlayer = players.find(p => p.pid === board.kittyPID);
+  const autoSuggestedTurnRef = useRef<string>("");
 
   const clearSelection = useCallback(() => {
     setPlayers(prev => prev.map(p => p.update({
@@ -518,11 +631,14 @@ export default function MatchPage() {
       setBoard(prev => prev.update({ game: GamePhase.Waiting }));
       socket?.emit("next", new PlayerEvent(matchId, this.pid()));
     };
-    pick = (picked: CardState) => setPlayers(prev => prev.map(player => player.update({
-      hand: player.hand.map(card => card.reset({
-        picked: (card.id === picked.id && (match.settings.debug || player.pid === PID)) !== card.next.picked
-      }))
-    })));
+    pick = (picked: CardState) => {
+      if (error.show) setError(new ErrorState());
+      setPlayers(prev => prev.map(player => player.update({
+        hand: player.hand.map(card => card.reset({
+          picked: (card.id === picked.id && (match.settings.debug || player.pid === PID)) !== card.next.picked
+        }))
+      })));
+    };
     play = () => {
       setPlayers(prev => prev.map(player => player.updateFocus()));
       socket?.emit("play", new CardsEvent(matchId, this.pid(), this.picked()));
@@ -548,28 +664,39 @@ export default function MatchPage() {
     }
   };
 
-  const lang = uiOptions.language;
   const animDuration = getAnimationDuration(uiOptions.animationSpeed);
-  const backFilter = getCardBackFilter(uiOptions.cardBack);
-  const highContrast = uiOptions.deckStyle === "high-contrast";
+  const fourColorDeck = uiOptions.deckStyle === "high-contrast";
+
+  const decksCount = Math.max(2, Math.floor((match.settings.seats + 1) / 2));
+  const attackerGoal = 2 * (match.settings.pointsThreshold || 20) * decksCount;
+  const scorePct = Math.min(100, Math.round((board.score / Math.max(attackerGoal, 1)) * 100));
 
   const kittySize = match.settings.seats === 6 ? 6 : 8;
   const phaseLabel =
-    board.match === MatchPhase.Created ? t(lang, "lobby") :
-    board.match === MatchPhase.Paused ? t(lang, "paused") :
-    board.match === MatchPhase.Ended ? t(lang, "matchOver") :
-    board.game === GamePhase.Draw ? (board.deck.length <= kittySize ? t(lang, "bidOrKitty") : t(lang, "drawing")) :
-    board.game === GamePhase.Kitty ? `${t(lang, "hideKitty")} (${kittySize})` :
-    board.game === GamePhase.Play ? t(lang, "playing") :
-    board.game === GamePhase.End ? t(lang, "roundComplete") : t(lang, "waiting");
+    board.match === MatchPhase.Created ? tr("lobby") :
+    board.match === MatchPhase.Paused ? tr("paused") :
+    board.match === MatchPhase.Ended ? tr("matchOver") :
+    board.game === GamePhase.Draw ? (board.deck.length <= kittySize ? tr("bidOrKitty") : tr("drawing")) :
+    board.game === GamePhase.Kitty ? `${tr("hideKitty")} (${kittySize})` :
+    board.game === GamePhase.Play ? tr("playing") :
+    board.game === GamePhase.End ? tr("roundComplete") : tr("waiting");
 
   const trumpLabel =
     board.trump.suit === Suit.Joker || board.trump.suit === Suit.Unknown
-      ? `${t(lang, "noTrump")} (${rankLabel(board.trump.rank || 2)})`
+      ? `${tr("noTrump")} (${rankLabel(board.trump.rank || 2)})`
       : `${SUIT_SYMBOL[board.trump.suit]}${rankLabel(board.trump.rank || 2)}`;
 
-  const trickCardW = isMobile ? 74 : 92;
-  const trickCardH = Math.round(trickCardW * 1.4);
+  // Dynamically scale played trick cards from real measured chrome heights so a full 4-player compass (2 rows) NEVER clips or overlaps
+  const trickCardH = isMobile
+    ? Math.min(72, Math.max(48, Math.floor((Math.max(120, viewport.height - 448) - 6) / 2) - 26))
+    : Math.min(
+        112,
+        Math.max(
+          56,
+          Math.floor((Math.max(120, viewport.height - 372) - 8) / 2) - 30
+        )
+      );
+  const trickCardW = Math.round(trickCardH / 1.4);
 
   const handleDropPlay = (draggedCard: CardState) => {
     if (!selfPlayer) return;
@@ -595,16 +722,15 @@ export default function MatchPage() {
   const cardCountingEnabled = hasAnyCardCounting(match.settings.cardCounting);
   const counterSummary = useMemo(() => {
     if (!cardCountingEnabled || !selfPlayer) return null;
-    const decks = Math.max(2, Math.floor((match.settings.seats + 1) / 2));
     return computeCardCounter(
       trickHistory,
       board.trump,
-      decks,
+      decksCount,
       players.map(p => p.pid),
       selfPlayer.pid,
       selfPlayer.hand.map(c => c.card())
     );
-  }, [cardCountingEnabled, trickHistory, board.trump, match.settings.seats, players, selfPlayer]);
+  }, [cardCountingEnabled, trickHistory, board.trump, decksCount, players, selfPlayer]);
 
   const canDragPlay =
     board.match === MatchPhase.Started &&
@@ -612,13 +738,252 @@ export default function MatchPage() {
       board.game === GamePhase.Draw ||
       (board.game === GamePhase.Kitty && isMyTurn));
 
+  // Auto-suggest cards to play (or hide in kitty) when enabled in UI Options
+  const playersPlaySignature = players.map(p => `${p.pid}:${p.play.length}`).join(",");
+  useEffect(() => {
+    if (!uiOptions.autoSuggestPlay) {
+      autoSuggestedTurnRef.current = "";
+      return;
+    }
+    if (board.match !== MatchPhase.Started || !isMyTurn || !selfPlayer || selfPlayer.hand.length === 0) {
+      return;
+    }
+    if (board.game !== GamePhase.Play && board.game !== GamePhase.Kitty) {
+      return;
+    }
+    const turnKey = `${board.game}:${selfPlayer.pid}:${selfPlayer.hand.length}:${playersPlaySignature}:${board.winnerPID}`;
+    if (autoSuggestedTurnRef.current === turnKey) {
+      return;
+    }
+    autoSuggestedTurnRef.current = turnKey;
+
+    let suggestedIds: number[] = [];
+    if (board.game === GamePhase.Kitty) {
+      suggestedIds = suggestKittyCards(
+        selfPlayer.hand.map(c => c.card()),
+        board.trump,
+        kittySize
+      );
+    } else {
+      const activePlays = players.filter(p => p.play.length > 0);
+      const latestTrick = trickHistory.length > 0 ? trickHistory[trickHistory.length - 1] : null;
+      const isOngoingTrick =
+        latestTrick && activePlays.length > 0 && latestTrick.plays.length === activePlays.length;
+      const leadCards = isOngoingTrick
+        ? latestTrick.plays[0].cards
+        : activePlays.length > 0
+        ? activePlays[0].play.map(c => c.card())
+        : [];
+      const winnerPlayer = players.find(p => p.pid === board.winnerPID);
+      const winningCards = winnerPlayer ? winnerPlayer.play.map(c => c.card()) : leadCards;
+      const trickPoints = activePlays.reduce(
+        (sum, p) =>
+          sum +
+          p.play.reduce((s, c) => s + (c.suit !== Suit.Joker ? (c.rank === 5 ? 5 : c.rank === 10 || c.rank === 13 ? 10 : 0) : 0), 0),
+        0
+      );
+      const teammateWinning = Boolean(winnerPlayer && isConfirmedTeammate(winnerPlayer));
+      suggestedIds = suggestPlayCards({
+        hand: selfPlayer.hand.map(c => c.card()),
+        trump: board.trump,
+        leadCards,
+        winningCards,
+        trickPoints,
+        teammateWinning,
+      });
+    }
+
+    if (suggestedIds.length > 0) {
+      const pickSet = new Set(suggestedIds);
+      setPlayers(prev =>
+        prev.map(p =>
+          p.pid !== selfPlayer.pid
+            ? p
+            : p.update({
+                hand: p.hand.map(c => c.reset({ picked: pickSet.has(c.id) })),
+              })
+        )
+      );
+    }
+  }, [
+    uiOptions.autoSuggestPlay,
+    board.match,
+    board.game,
+    board.trump,
+    board.winnerPID,
+    isMyTurn,
+    selfPlayer,
+    players,
+    playersPlaySignature,
+    trickHistory,
+    kittySize,
+    isConfirmedTeammate,
+  ]);
+
+  // Keyboard shortcut: press Enter on laptop/desktop to submit selected cards
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "Enter" || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (
+        showKittyModal ||
+        showLogsModal ||
+        showOptionsModal ||
+        showCounterModal ||
+        showLastTrickModal ||
+        showHelpModal
+      ) {
+        return;
+      }
+      const activeEl = document.activeElement as HTMLElement | null;
+      const tag = activeEl?.tagName || "";
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      // Allow Enter from body or focused card buttons (prevent card button click from toggling selection!)
+      const isCardBtn = Boolean(activeEl?.classList?.contains("sj-card-btn"));
+      if (tag === "BUTTON" && !isCardBtn) return;
+
+      if (board.match !== MatchPhase.Started) return;
+
+      if (board.game === GamePhase.Play && isMyTurn && pickedCards.length > 0) {
+        e.preventDefault();
+        setPlayers(prev => prev.map(player => player.updateFocus()));
+        socket?.emit("play", new CardsEvent(matchId, controlledPid, pickedCards.map(c => c.card())));
+      } else if (board.game === GamePhase.Kitty && isMyTurn && pickedCards.length === kittySize) {
+        e.preventDefault();
+        socket?.emit("kitty", new CardsEvent(matchId, controlledPid, pickedCards.map(c => c.card())));
+      } else if (board.game === GamePhase.Draw && pickedCards.length > 0) {
+        e.preventDefault();
+        socket?.emit("bid", new CardsEvent(matchId, controlledPid, pickedCards.map(c => c.card())));
+      } else if (board.game === GamePhase.End) {
+        e.preventDefault();
+        setBoard(prev => prev.update({ game: GamePhase.Waiting }));
+        socket?.emit("next", new PlayerEvent(matchId, controlledPid));
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [
+    board.match,
+    board.game,
+    isMyTurn,
+    pickedCards,
+    kittySize,
+    socket,
+    matchId,
+    controlledPid,
+    showKittyModal,
+    showLogsModal,
+    showOptionsModal,
+    showCounterModal,
+    showLastTrickModal,
+    showHelpModal,
+  ]);
+
   if (!socket) {
     return (
       <div className="sj-table" style={{ alignItems: "center", justifyContent: "center" }}>
-        <h2>Connecting to Match #{matchId}...</h2>
+        <h2>{tr("connecting")} #{matchId}...</h2>
       </div>
     );
   }
+
+  const renderSeatBadge = (p: PlayerState, pos: "across" | "left" | "right") => {
+    const isDef = board.defenders.includes(p.pid);
+    const isKitty = board.kittyPID === p.pid;
+    const isActive = board.activePID === p.pid && board.match === MatchPhase.Started;
+    const isWin = board.winnerPID === p.pid;
+    const isMate = isConfirmedTeammate(p);
+    const posLabel =
+      pos === "across" ? tr("seatAcross") : pos === "left" ? tr("seatLeft") : tr("seatRight");
+
+    return (
+      <div
+        key={p.pid}
+        data-testid={`seat-${pos}-${p.pid}`}
+        className={`sj-seat-badge ${isMate ? "teammate" : ""} ${isActive ? "active" : ""} ${isWin ? "winner" : ""}`}
+      >
+        <div className="sj-seat-row">
+          <span className="sj-seat-pos">{posLabel}</span>
+          <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+            {isKitty && board.match >= MatchPhase.Started && (
+              <span className="sj-kitty-pill" data-testid="kitty-holder-badge">
+                🐱 {tr("kitty")}
+              </span>
+            )}
+            {isMate ? (
+              <span className="sj-teammate-pill" data-testid="teammate-badge">
+                🤝 {tr("teammate")}
+              </span>
+            ) : (
+              !isKitty && <span style={{ fontSize: "0.72rem", opacity: 0.85 }}>{tr("lv")}{rankLabel(p.level)}</span>
+            )}
+          </div>
+        </div>
+        <div className="sj-seat-row">
+          <span className="sj-seat-name">
+            {isWin ? "🏆 " : ""}{p.name}
+          </span>
+          {isMobile ? (
+            <span style={{ fontSize: "0.68rem", opacity: 0.9, whiteSpace: "nowrap" }}>
+              {board.match >= MatchPhase.Started
+                ? `${isDef ? `🛡️${tr("defenderShort")}` : `🗡️${tr("attackerShort")}`} `
+                : ""}
+              🃏{p.hand.length}
+            </span>
+          ) : (
+            (isMate || isKitty) && <span style={{ fontSize: "0.72rem", opacity: 0.85 }}>{tr("lv")}{rankLabel(p.level)}</span>
+          )}
+        </div>
+        {!isMobile && (
+          <div className="sj-seat-row" style={{ opacity: 0.88 }}>
+            <span>
+              {board.match >= MatchPhase.Started
+                ? `${isDef ? `🛡️${tr("defenderShort")}` : `🗡️${tr("attackerShort")}`}`
+                : tr("ready")}
+            </span>
+            <span>🃏{p.hand.length}</span>
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  const renderTrickSlot = (p: PlayerState) => {
+    const pos = seatBuckets.posByPid.get(p.pid) || "across";
+    const isMate = isConfirmedTeammate(p);
+    return (
+      <div
+        key={p.pid}
+        className={`sj-trick-slot sj-trick-pos-${pos} ${isMate ? "teammate" : ""} ${board.winnerPID === p.pid ? "winning" : ""}`}
+      >
+        <span className="sj-trick-label">
+          {board.winnerPID === p.pid ? "🏆 " : ""}
+          {isMate ? "🤝 " : ""}
+          {p.name}
+        </span>
+        <div className="sj-trick-cards">
+          {p.play.map((card, i) => (
+            <PlayingCard
+              key={card.id}
+              suit={card.suit}
+              rank={card.rank}
+              width={trickCardW}
+              height={trickCardH}
+              isTrump={board.trump.isTrump(card)}
+              trumpBadgeChar={tr("trumpBadgeChar")}
+              fourColor={fourColorDeck}
+              backStyle={uiOptions.cardBack}
+              lang={lang}
+              className="sj-card-img"
+              style={{
+                marginLeft: i === 0 ? 0 : -Math.round(trickCardW * 0.54),
+              }}
+            />
+          ))}
+        </div>
+      </div>
+    );
+  };
 
   return (
     <div className="sj-table">
@@ -629,13 +994,21 @@ export default function MatchPage() {
           {board.match >= MatchPhase.Started && (
             <>
               <span className="sj-pill sj-pill-accent" data-testid="trump-badge">
-                Trump: {trumpLabel}
+                {tr("trump")}: {trumpLabel}
               </span>
-              <span className="sj-pill" data-testid="score-badge">
-                Score: {board.score}
+              <span className="sj-pill sj-score-pill" data-testid="score-badge">
+                <span>{tr("score")}: {board.score}/{attackerGoal}</span>
+                <span className="sj-score-track" aria-hidden="true">
+                  <span className="sj-score-fill" style={{ width: `${scorePct}%` }} />
+                </span>
               </span>
+              {kittyPlayer && !isMobile && (
+                <span className="sj-kitty-pill" data-testid="hud-kitty-holder">
+                  🐱 {tr("kitty")}: {kittyPlayer.name}
+                </span>
+              )}
               {board.deck.length > 0 && (
-                <span className="sj-pill">Deck: {board.deck.length}</span>
+                <span className="sj-pill">{tr("deck")}: {board.deck.length}</span>
               )}
               {secondsLeft !== null && (
                 <span className={`sj-pill ${secondsLeft <= 5 ? "sj-pill-accent" : ""}`}>
@@ -647,85 +1020,77 @@ export default function MatchPage() {
         </div>
 
         <div className="sj-hud-group">
+          <button
+            type="button"
+            className="sj-icon-btn"
+            onClick={toggleLanguage}
+            data-testid="match-lang-toggle"
+          >
+            {lang === "en" ? "中文" : "EN"}
+          </button>
           <button type="button" className="sj-icon-btn" onClick={copyInviteLink}>
-            {copiedInvite ? "✓ Copied" : "Share"}
+            {copiedInvite ? tr("copied") : tr("share")}
           </button>
           {board.kitty.length > 0 && (
             <button type="button" className="sj-icon-btn" onClick={() => setShowKittyModal(true)}>
-              Kitty ({board.kitty.length})
+              {tr("kitty")} ({board.kitty.length})
+            </button>
+          )}
+          {lastCompletedTrick.length > 0 && (
+            <button type="button" className="sj-icon-btn" onClick={() => setShowLastTrickModal(true)}>
+              {tr("lastTrick")}
             </button>
           )}
           {match.settings.logs && (
             <button type="button" className="sj-icon-btn" onClick={() => setShowLogsModal(true)}>
-              Logs
+              {tr("logs")}
             </button>
           )}
           {cardCountingEnabled && board.match >= MatchPhase.Started && (
             <button type="button" className="sj-icon-btn" onClick={() => setShowCounterModal(true)}>
-              🧮 Counter
+              🧮 {!isMobile ? tr("counter") : ""}
             </button>
           )}
           {board.match === MatchPhase.Started && (
             <button type="button" className="sj-icon-btn" onClick={control.pause}>
-              Pause
+              {isMobile ? "⏸" : tr("pause")}
             </button>
           )}
           {board.match === MatchPhase.Paused && (
             <button type="button" className="sj-icon-btn" onClick={control.resume}>
-              {t(lang, "resume")}
+              {tr("resume")}
             </button>
           )}
-          <button type="button" className="sj-icon-btn" onClick={() => setShowOptionsModal(true)} aria-label="UI Options">
+          {board.match >= MatchPhase.Started && (
+            <button
+              type="button"
+              className={`sj-icon-btn ${uiOptions.autoSuggestPlay ? "active" : ""}`}
+              data-testid="auto-suggest-toggle"
+              aria-pressed={uiOptions.autoSuggestPlay}
+              onClick={() => setUiOptions({ ...uiOptions, autoSuggestPlay: !uiOptions.autoSuggestPlay })}
+              title={uiOptions.autoSuggestPlay ? tr("autoSuggestOn") : tr("autoSuggestShort")}
+            >
+              💡 {!isMobile ? tr("autoSuggestShort") : ""}
+            </button>
+          )}
+          <button type="button" className="sj-icon-btn" onClick={() => setShowOptionsModal(true)} aria-label={tr("options")}>
             ⚙
           </button>
-          <button type="button" className="sj-icon-btn" onClick={() => navigate("/tutorial")} aria-label="Tutorial">
+          <button type="button" className="sj-icon-btn" onClick={() => setShowHelpModal(true)} aria-label={tr("tutorial")}>
             ?
           </button>
         </div>
       </header>
 
-      {/* Opponents Row */}
-      {opponents.length > 0 && (
-        <section className="sj-opponents" aria-label="Opponents">
-          {opponents.map(p => {
-            const isDef = board.defenders.includes(p.pid);
-            const isKitty = board.kittyPID === p.pid;
-            const isActive = board.activePID === p.pid && board.match === MatchPhase.Started;
-            const isWin = board.winnerPID === p.pid;
-            return (
-              <div
-                key={p.pid}
-                className={`sj-seat-badge ${isActive ? "active" : ""} ${isWin ? "winner" : ""}`}
-              >
-                <div className="sj-seat-row">
-                  <span className="sj-seat-name">
-                    {isWin ? "🏆 " : ""}{p.name}
-                  </span>
-                  <span>Lv {rankLabel(p.level)}</span>
-                </div>
-                <div className="sj-seat-row" style={{ opacity: 0.85 }}>
-                  <span>
-                    {board.match >= MatchPhase.Started
-                      ? `${isKitty ? "🐱 " : ""}${isDef ? "🛡️ Def" : "🗡️ Atk"}`
-                      : "Ready"}
-                  </span>
-                  <span>🃏 {p.hand.length}</span>
-                </div>
-              </div>
-            );
-          })}
-        </section>
-      )}
-
-      {/* Center Table Arena */}
+      {/* Spatial Compass Table Arena (Across top, Left/Right flanks, Trick center) */}
       <main className="sj-arena">
         {dragPlayActive && canDragPlay && (
           <div
             data-testid="drop-play-zone"
             style={{
               position: "absolute",
-              inset: 12,
-              borderRadius: 16,
+              inset: 10,
+              borderRadius: 14,
               border: "3px dashed var(--sj-accent)",
               background: "rgba(245, 185, 66, 0.14)",
               display: "flex",
@@ -733,109 +1098,123 @@ export default function MatchPage() {
               justifyContent: "center",
               pointerEvents: "none",
               zIndex: 25,
-              fontSize: "1.1rem",
+              fontSize: "1.05rem",
               fontWeight: 800,
               color: "var(--sj-accent)",
             }}
           >
             {board.game === GamePhase.Draw
-              ? "⬆ Release to Bid Trump"
+              ? tr("releaseBid")
               : board.game === GamePhase.Kitty
-              ? "⬆ Release to Hide Kitty"
-              : "⬆ Release to Play Card(s)"}
+              ? tr("releaseKitty")
+              : tr("releasePlay")}
           </div>
         )}
         {board.match === MatchPhase.Created ? (
-          <div className="sj-lobby-card">
-            <h2 style={{ marginTop: 0 }}>Match #{matchId} Lobby</h2>
+          <div className="sj-lobby-card" style={{ margin: "auto" }}>
+            <h2>{tr("matchLobby")} #{matchId}</h2>
             <p>
-              Waiting for players ({players.length} / {match.settings.seats})
+              {tr("waitingForPlayers")} ({players.length} / {match.settings.seats})
             </p>
-            <ul style={{ listStyle: "none", padding: 0, margin: "12px 0" }}>
+            <ul style={{ listStyle: "none", padding: 0, margin: "10px 0" }}>
               {players.map(p => (
-                <li key={p.pid} style={{ padding: "4px 0", fontWeight: 600 }}>
-                  • {p.name} {p.pid === PID ? "(You)" : ""}
+                <li key={p.pid} style={{ padding: "3px 0", fontWeight: 600 }}>
+                  • {p.name} {p.pid === PID ? tr("youTag") : ""}
                 </li>
               ))}
             </ul>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 8, justifyContent: "center" }}>
               <button type="button" className="sj-action-btn" onClick={control.addAi}>
-                + Add AaronAI
+                {tr("addAi")}
               </button>
               <button type="button" className="sj-action-btn accent" onClick={fillWithAi}>
-                Fill with AI &amp; Start
+                {tr("fillAi")}
               </button>
               <button type="button" className="sj-action-btn secondary" onClick={copyInviteLink}>
-                {copiedInvite ? "✓ Link Copied" : "Copy Invite Link"}
+                {copiedInvite ? tr("copied") : tr("copyInvite")}
               </button>
               <button type="button" className="sj-action-btn danger" onClick={control.leave}>
-                Leave
+                {tr("leave")}
               </button>
             </div>
           </div>
         ) : (
           <>
-            {board.calledCards.length > 0 && (
-              <div className="sj-pill sj-pill-accent" style={{ marginBottom: 8 }}>
-                Partner Card:{" "}
-                {board.calledCards
-                  .map(c => `${SUIT_SYMBOL[c.suit] || c.suit}${rankLabel(c.rank)} (#${c.occurrence}${c.found ? " ✓" : ""})`)
-                  .join(", ")}
+            {/* Top: Across (对家) Seat(s) */}
+            {seatBuckets.across.length > 0 && (
+              <div className="sj-seat-across-row" aria-label="Across">
+                {seatBuckets.across.map(p => renderSeatBadge(p, "across"))}
               </div>
             )}
 
-            {board.game === GamePhase.Draw && board.deck.length > 0 && (
-              <div className="sj-deck-area">
-                <div
-                  className="sj-deck-stack"
-                  onClick={() => control.draw()}
-                  role="button"
-                  tabIndex={0}
-                  onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") control.draw(); }}
-                  data-testid="deck-pile"
-                >
-                  <img
-                    className="sj-card-img"
-                    style={{ width: trickCardW, height: trickCardH, filter: backFilter }}
-                    src={require(`../assets/${board.options.back}`)}
-                    alt="Deck"
-                  />
-                  <span className="sj-pill sj-pill-accent">
-                    {board.deck.length <= kittySize
-                      ? `Tap to Claim Kitty (${board.deck.length})`
-                      : `Tap to Draw (${board.deck.length})`}
-                  </span>
-                </div>
+            {/* Middle: Left (上家) | Center Trick & Deck | Right (下家) */}
+            <div className="sj-arena-middle">
+              <div className="sj-side-col left" aria-label="Left">
+                {seatBuckets.left.map(p => renderSeatBadge(p, "left"))}
               </div>
-            )}
 
-            {/* Played cards / Current trick */}
-            <div className="sj-trick-grid" style={{ marginTop: board.game === GamePhase.Draw ? 12 : 0 }}>
-              {players.filter(p => p.play.length > 0).map(p => (
-                <div
-                  key={p.pid}
-                  className={`sj-trick-slot ${board.winnerPID === p.pid ? "winning" : ""}`}
-                >
-                  <span className="sj-trick-label">
-                    {board.winnerPID === p.pid ? "🏆 " : ""}{p.name}
-                  </span>
-                  <div className="sj-trick-cards">
-                    {p.play.map((card, i) => (
-                      <img
-                        key={card.id}
-                        className="sj-card-img"
-                        style={{
-                          width: trickCardW,
-                          height: trickCardH,
-                          marginLeft: i === 0 ? 0 : -Math.round(trickCardW * 0.55),
-                        }}
-                        src={require(`../assets/${card.png()}`)}
-                        alt={card.card().toString()}
-                      />
-                    ))}
+              <div className="sj-center-felt">
+                {board.calledCards.length > 0 && (
+                  <div className="sj-pill sj-pill-accent">
+                    {tr("partnerCard")}:{" "}
+                    {board.calledCards
+                      .map(c => `${SUIT_SYMBOL[c.suit] || c.suit}${rankLabel(c.rank)} (#${c.occurrence}${c.found ? " ✓" : ""})`)
+                      .join(", ")}
                   </div>
-                </div>
-              ))}
+                )}
+
+                {board.game === GamePhase.Draw && board.deck.length > 0 && (
+                  <div className="sj-deck-area">
+                    <div
+                      className="sj-deck-stack"
+                      onClick={() => control.draw()}
+                      role="button"
+                      tabIndex={0}
+                      onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") control.draw(); }}
+                      data-testid="deck-pile"
+                    >
+                      <PlayingCard
+                        suit={Suit.Unknown}
+                        rank={0}
+                        width={trickCardW}
+                        height={trickCardH}
+                        faceDown
+                        backStyle={uiOptions.cardBack}
+                        lang={lang}
+                        className="sj-card-img"
+                      />
+                      <span className="sj-pill sj-pill-accent">
+                        {board.deck.length <= kittySize
+                          ? `${tr("tapClaimKitty")} (${board.deck.length})`
+                          : `${tr("tapDrawCard")} (${board.deck.length})`}
+                      </span>
+                    </div>
+                  </div>
+                )}
+
+                {board.game === GamePhase.Draw && board.deck.length <= kittySize && !isMobile && (
+                  <div className="sj-pill" style={{ opacity: 0.9, whiteSpace: "normal", textAlign: "center" }}>
+                    {tr("bidWindowHint")}
+                  </div>
+                )}
+
+                {board.game === GamePhase.Kitty && isMyTurn && (
+                  <div className="sj-pill sj-pill-accent">
+                    {tr("kittyHint")} ({pickedCards.length}/{kittySize})
+                  </div>
+                )}
+
+                {/* Played cards positioned spatially (Across top, Left/Right flanks, Self bottom) */}
+                {players.some(p => p.play.length > 0) && (
+                  <div className={players.length <= 4 ? "sj-trick-compass" : "sj-trick-grid"}>
+                    {players.filter(p => p.play.length > 0).map(p => renderTrickSlot(p))}
+                  </div>
+                )}
+              </div>
+
+              <div className="sj-side-col right" aria-label="Right">
+                {seatBuckets.right.map(p => renderSeatBadge(p, "right"))}
+              </div>
             </div>
           </>
         )}
@@ -845,32 +1224,41 @@ export default function MatchPage() {
       {selfPlayer && (
         <section className="sj-hand-shell">
           <div className="sj-self-bar">
-            <div className="sj-hud-group">
-              <strong>
-                {selfPlayer.name} {match.settings.debug ? `(Controlling)` : ""}
+            <div className="sj-hud-group" style={{ flexWrap: "nowrap", overflow: "hidden" }}>
+              <strong style={{ whiteSpace: "nowrap" }}>
+                {selfPlayer.name} {match.settings.debug ? tr("controllingTag") : ""}
               </strong>
               {board.match >= MatchPhase.Started && (
                 <>
                   <span className="sj-pill">
-                    {board.kittyPID === selfPlayer.pid ? "🐱 " : ""}
-                    {board.defenders.includes(selfPlayer.pid) ? "🛡️ Defender" : "🗡️ Attacker"}
+                    {board.defenders.includes(selfPlayer.pid) ? `🛡️ ${tr("defender")}` : `🗡️ ${tr("attacker")}`}
                   </span>
-                  <span className="sj-pill">Lv {rankLabel(selfPlayer.level)}</span>
+                  {board.kittyPID === selfPlayer.pid && (
+                    <span className="sj-kitty-pill" data-testid="kitty-holder-badge">
+                      🐱 {tr("kitty")}
+                    </span>
+                  )}
+                  <span className="sj-pill">{tr("lv")}{rankLabel(selfPlayer.level)}</span>
+                  {confirmedTeammates.length > 0 && !isMobile && (
+                    <span className="sj-teammate-pill">
+                      🤝 {tr("teammate")}: {confirmedTeammates.map(m => m.name).join(", ")}
+                    </span>
+                  )}
                 </>
               )}
               {isMyTurn && board.match === MatchPhase.Started && (
                 <span className="sj-pill sj-pill-turn" data-testid="your-turn-badge">
-                  YOUR TURN
+                  {tr("yourTurn")}
                 </span>
               )}
             </div>
-            <div className="sj-hud-group">
-              {pickedCards.length > 0 && (
+            <div className="sj-hud-group" style={{ flexWrap: "nowrap" }}>
+              {pickedCards.length > 0 && !isMobile && (
                 <span className="sj-pill sj-pill-accent">
-                  Selected ({pickedCards.length}): {pickedCards.map(c => c.card().toString()).join(" ")}
+                  {tr("selected")} ({pickedCards.length}): {pickedCards.map(c => formatCardLabel(c.card(), lang)).join(" ")}
                 </span>
               )}
-              <span className="sj-pill">Hand: {selfPlayer.hand.length}</span>
+              <span className="sj-pill">{tr("hand")}: {selfPlayer.hand.length}</span>
             </div>
           </div>
 
@@ -878,15 +1266,19 @@ export default function MatchPage() {
             <ResponsiveHand
               cards={selfPlayer.hand}
               trump={board.trump}
-              viewportWidth={viewportWidth}
+              viewportWidth={viewport.width}
+              viewportHeight={viewport.height}
               onPick={(card) => control.pick(card)}
               onDropPlay={handleDropPlay}
               onDragActiveChange={setDragPlayActive}
               canDragPlay={canDragPlay}
               animationDuration={animDuration}
-              highContrast={highContrast}
+              highContrast={fourColorDeck}
               fanOut={uiOptions.fanOut}
               dockZoom={uiOptions.dockZoom}
+              trumpBadgeChar={tr("trumpBadgeChar")}
+              backStyle={uiOptions.cardBack}
+              lang={lang}
             />
           )}
 
@@ -895,7 +1287,7 @@ export default function MatchPage() {
             <div className="sj-actions">
               {board.match === MatchPhase.Paused && (
                 <button type="button" className="sj-action-btn accent" onClick={control.resume}>
-                  Resume Match
+                  {tr("resumeMatch")}
                 </button>
               )}
 
@@ -907,7 +1299,7 @@ export default function MatchPage() {
                     disabled={!isMyTurn}
                     onClick={control.draw}
                   >
-                    {board.deck.length <= kittySize ? `Claim Kitty (${board.deck.length})` : "Draw Card"}
+                    {board.deck.length <= kittySize ? `${tr("claimKitty")} (${board.deck.length})` : tr("drawCard")}
                   </button>
                   <button
                     type="button"
@@ -915,7 +1307,7 @@ export default function MatchPage() {
                     disabled={pickedCards.length === 0}
                     onClick={control.bid}
                   >
-                    Bid Trump ({pickedCards.length})
+                    {tr("bidTrump")} ({pickedCards.length})
                   </button>
                 </>
               )}
@@ -927,7 +1319,7 @@ export default function MatchPage() {
                   disabled={!isMyTurn || pickedCards.length !== kittySize}
                   onClick={control.hide}
                 >
-                  Hide Kitty ({pickedCards.length}/{kittySize})
+                  {tr("hideKitty")} ({pickedCards.length}/{kittySize}){!isMobile && isMyTurn && pickedCards.length === kittySize ? " ↵" : ""}
                 </button>
               )}
 
@@ -939,16 +1331,16 @@ export default function MatchPage() {
                     disabled={!isMyTurn || pickedCards.length === 0}
                     onClick={control.play}
                   >
-                    Play ({pickedCards.length})
+                    {tr("play")} ({pickedCards.length}){!isMobile && isMyTurn && pickedCards.length > 0 ? " ↵" : ""}
                   </button>
-                  {match.settings.chaoDi && board.trash.length === 0 && (
+                  {match.settings.chaoDi && lastCompletedTrick.length === 0 && (
                     <button
                       type="button"
                       className="sj-action-btn accent"
                       disabled={pickedCards.length < 2}
                       onClick={control.bid}
                     >
-                      Chao Di (抄底)
+                      {tr("chaoDiBtn")}
                     </button>
                   )}
                 </>
@@ -956,25 +1348,25 @@ export default function MatchPage() {
 
               {board.match === MatchPhase.Started && board.game === GamePhase.End && (
                 <button type="button" className="sj-action-btn accent" onClick={control.next}>
-                  Next Game
+                  {tr("nextGame")}
                 </button>
               )}
 
               {board.match === MatchPhase.Started && board.game === GamePhase.Waiting && (
                 <button type="button" className="sj-action-btn secondary" disabled>
-                  Waiting for other players...
+                  {tr("waitingOthers")}
                 </button>
               )}
 
               {board.match === MatchPhase.Ended && (
                 <button type="button" className="sj-action-btn accent" onClick={() => navigate('/')}>
-                  Match Ended · Back Home
+                  {tr("matchEndedHome")}
                 </button>
               )}
 
               {pickedCards.length > 0 && (
                 <button type="button" className="sj-action-btn secondary" onClick={clearSelection}>
-                  Clear
+                  {tr("clear")}
                 </button>
               )}
             </div>
@@ -987,20 +1379,67 @@ export default function MatchPage() {
         <div className="sj-modal-backdrop" onClick={() => setShowKittyModal(false)}>
           <div className="sj-modal" onClick={(e) => e.stopPropagation()}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <h3 style={{ margin: 0 }}>Hidden Kitty ({board.kitty.length})</h3>
+              <h3 style={{ margin: 0 }}>{tr("hiddenKitty")} ({board.kitty.length})</h3>
               <button type="button" className="sj-icon-btn" onClick={() => setShowKittyModal(false)}>✕</button>
             </div>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 8, justifyContent: "center", marginTop: 14 }}>
               {board.kitty.map(c => (
-                <img
+                <PlayingCard
                   key={c.id}
+                  suit={c.suit}
+                  rank={c.rank}
+                  width={trickCardW}
+                  height={trickCardH}
+                  isTrump={board.trump.isTrump(c)}
+                  trumpBadgeChar={tr("trumpBadgeChar")}
+                  fourColor={fourColorDeck}
+                  backStyle={uiOptions.cardBack}
+                  lang={lang}
                   className="sj-card-img"
-                  style={{ width: trickCardW, height: trickCardH }}
-                  src={require(`../assets/${c.png()}`)}
-                  alt={c.card().toString()}
                 />
               ))}
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Previous Trick Modal */}
+      {showLastTrickModal && (
+        <div className="sj-modal-backdrop" onClick={() => setShowLastTrickModal(false)}>
+          <div className="sj-modal" onClick={(e) => e.stopPropagation()}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <h3 style={{ margin: 0 }}>{tr("previousTrick")}</h3>
+              <button type="button" className="sj-icon-btn" onClick={() => setShowLastTrickModal(false)}>✕</button>
+            </div>
+            {lastCompletedTrick.length === 0 ? (
+              <p style={{ marginTop: 12 }}>{tr("noPreviousTrick")}</p>
+            ) : (
+              <div className="sj-trick-grid" style={{ marginTop: 14 }}>
+                {lastCompletedTrick.map(slot => (
+                  <div key={slot.pid} className="sj-trick-slot">
+                    <span className="sj-trick-label">{slot.name}</span>
+                    <div className="sj-trick-cards">
+                      {slot.cards.map((card, i) => (
+                        <PlayingCard
+                          key={card.id}
+                          suit={card.suit}
+                          rank={card.rank}
+                          width={trickCardW}
+                          height={trickCardH}
+                          fourColor={fourColorDeck}
+                          backStyle={uiOptions.cardBack}
+                          lang={lang}
+                          className="sj-card-img"
+                          style={{
+                            marginLeft: i === 0 ? 0 : -Math.round(trickCardW * 0.52),
+                          }}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -1010,7 +1449,7 @@ export default function MatchPage() {
         <div className="sj-modal-backdrop" onClick={() => setShowLogsModal(false)}>
           <div className="sj-modal" onClick={(e) => e.stopPropagation()}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <h3 style={{ margin: 0 }}>Game Logs</h3>
+              <h3 style={{ margin: 0 }}>{tr("gameLogs")}</h3>
               <button type="button" className="sj-icon-btn" onClick={() => setShowLogsModal(false)}>✕</button>
             </div>
             <ul style={{ marginTop: 12, paddingLeft: 18 }}>
@@ -1022,10 +1461,58 @@ export default function MatchPage() {
         </div>
       )}
 
+      {showHelpModal && (
+        <div className="sj-modal-backdrop" onClick={() => setShowHelpModal(false)}>
+          <div className="sj-modal" onClick={(e) => e.stopPropagation()} data-testid="help-modal">
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
+              <h3 style={{ margin: 0 }}>{lang === "zh" ? "升级规则速查" : "Sheng Ji Quick Help"}</h3>
+              <button type="button" className="sj-icon-btn" onClick={() => setShowHelpModal(false)}>✕</button>
+            </div>
+            <ul style={{ paddingLeft: 18, margin: "0 0 14px", fontSize: "0.9rem", lineHeight: 1.55 }}>
+              <li>
+                {lang === "zh"
+                  ? "主牌大小：大王 > 小王 > 正主级牌 > 副主级牌 > 主花色 A~3（手牌中带金色「主」标）。"
+                  : "Trump order: Big Joker > Small Joker > Trump-suit Level > Off-suit Level > Trump A..3 (marked with gold ★)."}
+              </li>
+              <li>
+                {lang === "zh"
+                  ? "跟牌规则：必须跟领出花色；领出对子或拖拉机时，手里同花色有对子/拖拉机必须跟出。"
+                  : "Follow suit: You must follow the led suit. If a pair or tractor is led and you hold one in that suit, you must play it."}
+              </li>
+              <li>
+                {lang === "zh"
+                  ? "分牌：5 = 5分，10 = 10分，K = 10分。两副牌局闲家抓够 80 分即可上台。"
+                  : "Points: 5 = 5 pts, 10 = 10 pts, K = 10 pts. Attackers need 80+ pts (2 decks) to take over."}
+              </li>
+              <li>
+                {lang === "zh"
+                  ? "操作提示：点击选牌后点底部按钮，或直接向上拖动选中的牌松手出牌。"
+                  : "Controls: Tap cards to select and tap the bottom button, or drag selected card(s) upward to play."}
+              </li>
+            </ul>
+            <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+              <a
+                role="button"
+                className="secondary"
+                href={`${getBasePath()}/tutorial`}
+                target="_blank"
+                rel="noreferrer"
+                style={{ margin: 0, padding: "8px 14px", fontSize: "0.86rem" }}
+              >
+                {lang === "zh" ? "打开互动教程 ↗" : "Open Interactive Tutorial ↗"}
+              </a>
+              <button type="button" className="sj-action-btn" onClick={() => setShowHelpModal(false)}>
+                {tr("done")}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {showOptionsModal && (
         <UIOptionsModal
           options={uiOptions}
-          onChange={handleUiOptionsChange}
+          onChange={setUiOptions}
           onClose={() => setShowOptionsModal(false)}
         />
       )}

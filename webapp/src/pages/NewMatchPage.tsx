@@ -4,16 +4,18 @@ import { Link, useNavigate } from 'react-router-dom';
 import { MatchResponse } from '../abstractions/messages';
 import { CookieState } from '../abstractions/states';
 import { apiUrl } from '../utils/basePath';
+import { useUIOptions } from '../utils/UIOptionsContext';
 
 export default function NewMatchPage() {
-  const [cookie, setCookie] = useCookies(['shengji'])
+  const [cookie, setCookie] = useCookies(['shengji']);
   const [cookieState, setCookieState] = useState(new CookieState());
-  const navigate = useNavigate()
+  const navigate = useNavigate();
+  const { lang, toggleLanguage, tr } = useUIOptions();
 
   useEffect(() => {
     const savedOptions = cookie['shengji'];
     setCookieState(new CookieState(savedOptions));
-  }, [cookie])
+  }, [cookie]);
 
   const handleChange = (event: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
     const name = event.target.name;
@@ -23,40 +25,45 @@ export default function NewMatchPage() {
     } else if (event.target instanceof HTMLInputElement && event.target.type === 'number') {
       value = Number(event.target.value);
     }
-    setCookieState(values => ({...values, [name]: value}));
-  }
+    setCookieState(values => ({ ...values, [name]: value }));
+  };
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    setCookie('shengji', cookieState, { path: '/'});
+    setCookie('shengji', cookieState, { path: '/' });
     const response = await (await fetch(apiUrl('/match'), {
       method: 'POST',
       headers: new Headers({ 'Content-type': 'application/json' }),
       body: JSON.stringify(cookieState)
     })).text();
     navigate(`/${new MatchResponse(response).id}`, { state: { name: cookieState.name, match: response } });
-  }
+  };
 
   return (
     <div className="sj-page">
       <CookiesProvider>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-          <h1 style={{ margin: 0 }}>Create a new match</h1>
-          <Link to="/">Home</Link>
+        <div className="sj-topbar">
+          <h1 style={{ margin: 0, fontSize: "1.6rem" }}>{tr("createMatchTitle")}</h1>
+          <div className="sj-topbar-actions">
+            <button type="button" className="secondary outline sj-lang-btn" onClick={toggleLanguage}>
+              {lang === "en" ? "中文" : "EN"}
+            </button>
+            <Link to="/">{tr("home")}</Link>
+          </div>
         </div>
         <form onSubmit={handleSubmit}>
-          <label htmlFor="name">Player name</label>
+          <label htmlFor="name">{tr("playerName")}</label>
           <input
             autoFocus
             id="name"
             type="text"
             name="name"
-            placeholder="Name"
+            placeholder={tr("namePlaceholder")}
             value={cookieState.name}
             onChange={handleChange}
             required
           />
-          <label htmlFor="seats">Number of players</label>
+          <label htmlFor="seats">{tr("numPlayers")}</label>
           <select
             id="seats"
             name="seats"
@@ -66,17 +73,18 @@ export default function NewMatchPage() {
               setCookieState(values => ({
                 ...values,
                 seats,
+                aiCount: Math.min(values.aiCount, seats - 1),
                 fluidPartnerships: seats % 2 === 1 ? true : values.fluidPartnerships,
               }));
             }}
           >
-            <option value={4}>4 players (2 decks)</option>
-            <option value={5}>5 players (2 decks, fluid partnerships)</option>
-            <option value={6}>6 players (3 decks)</option>
-            <option value={7}>7 players (3 decks, fluid partnerships)</option>
-            <option value={8}>8 players (4 decks)</option>
+            <option value={4}>{tr("players4")}</option>
+            <option value={5}>{tr("players5")}</option>
+            <option value={6}>{tr("players6")}</option>
+            <option value={7}>{tr("players7")}</option>
+            <option value={8}>{tr("players8")}</option>
           </select>
-          <label htmlFor="aiCount">AI players (AaronAI bots)</label>
+          <label htmlFor="aiCount">{tr("aiPlayersLabel")}</label>
           <select
             id="aiCount"
             name="aiCount"
@@ -85,12 +93,16 @@ export default function NewMatchPage() {
           >
             {Array.from({ length: cookieState.seats }, (_, i) => (
               <option key={i} value={i}>
-                {i === 0 ? "0 AI bots (all human players)" : i === cookieState.seats - 1 ? `${i} AI bots (Solo vs AI)` : `${i} AI bot${i > 1 ? 's' : ''}`}
+                {i === 0
+                  ? tr("aiNone")
+                  : i === cookieState.seats - 1
+                  ? `${i} ${tr("aiSolo")}`
+                  : `${i} ${i > 1 ? tr("aiBotPlural") : tr("aiBotSingular")}`}
               </option>
             ))}
           </select>
           <details>
-            <summary>Settings</summary>
+            <summary>{tr("settingsSummary")}</summary>
             <fieldset>
               <label htmlFor="fluidPartnerships">
                 <input
@@ -102,7 +114,7 @@ export default function NewMatchPage() {
                   disabled={cookieState.seats % 2 === 1}
                   onChange={handleChange}
                 />
-                Fluid partnerships (找朋友 / Call-a-Friend)
+                {tr("fluidPartnerships")}
               </label>
               <label htmlFor="debug">
                 <input
@@ -113,7 +125,7 @@ export default function NewMatchPage() {
                   checked={cookieState.debug}
                   onChange={handleChange}
                 />
-                Debug mode
+                {tr("debugMode")}
               </label>
               <label htmlFor="logs">
                 <input
@@ -124,7 +136,7 @@ export default function NewMatchPage() {
                   checked={cookieState.logs}
                   onChange={handleChange}
                 />
-                Game logs
+                {tr("gameLogs")}
               </label>
               <label htmlFor="autoDeal">
                 <input
@@ -135,7 +147,7 @@ export default function NewMatchPage() {
                   checked={cookieState.autoDeal}
                   onChange={handleChange}
                 />
-                Auto deal cards
+                {tr("autoDeal")}
               </label>
               <label htmlFor="chaoDi">
                 <input
@@ -146,7 +158,7 @@ export default function NewMatchPage() {
                   checked={cookieState.chaoDi}
                   onChange={handleChange}
                 />
-                Chao Di (抄底 counter-bid kitty)
+                {tr("chaoDi")}
               </label>
               <label htmlFor="noTrumpCrossing">
                 <input
@@ -157,10 +169,10 @@ export default function NewMatchPage() {
                   checked={cookieState.noTrumpCrossing}
                   onChange={handleChange}
                 />
-                Allow No-Trump boss crossing (无主过河)
+                {tr("noTrumpCrossing")}
               </label>
               <label htmlFor="pointsThreshold">
-                Points threshold per deck
+                {tr("pointsThreshold")}
                 <input
                   type="number"
                   id="pointsThreshold"
@@ -173,7 +185,7 @@ export default function NewMatchPage() {
                 />
               </label>
               <label htmlFor="minPoints">
-                Minimum points range bonus (e.g. 15)
+                {tr("minPoints")}
                 <input
                   type="number"
                   id="minPoints"
@@ -186,35 +198,35 @@ export default function NewMatchPage() {
                 />
               </label>
               <label htmlFor="kittyMultiplier">
-                Kitty multiplier (扣底倍数)
+                {tr("kittyMultiplier")}
                 <select
                   id="kittyMultiplier"
                   name="kittyMultiplier"
                   value={cookieState.kittyMultiplier}
                   onChange={handleChange}
                 >
-                  <option value="exponential">Exponential (2x / 4x / 8x / 16x)</option>
-                  <option value="linear">Linear (2x / 4x / 6x / 8x)</option>
+                  <option value="exponential">{tr("multiplierExp")}</option>
+                  <option value="linear">{tr("multiplierLin")}</option>
                 </select>
               </label>
               <label htmlFor="turnTimeout">
-                Action timer per turn
+                {tr("turnTimeout")}
                 <select
                   id="turnTimeout"
                   name="turnTimeout"
                   value={cookieState.turnTimeout}
                   onChange={(e) => setCookieState(values => ({ ...values, turnTimeout: Number(e.target.value) }))}
                 >
-                  <option value={0}>No limit</option>
-                  <option value={15}>15 seconds</option>
-                  <option value={30}>30 seconds</option>
-                  <option value={60}>60 seconds</option>
+                  <option value={0}>{tr("noLimit")}</option>
+                  <option value={15}>{tr("seconds15")}</option>
+                  <option value={30}>{tr("seconds30")}</option>
+                  <option value={60}>{tr("seconds60")}</option>
                 </select>
               </label>
             </fieldset>
           </details>
           <details>
-            <summary>Card Counting Assistance (Beginner)</summary>
+            <summary>{tr("cardCountingSummary")}</summary>
             <fieldset>
               <label htmlFor="cc-voids">
                 <input
@@ -224,7 +236,7 @@ export default function NewMatchPage() {
                   checked={cookieState.cardCounting.voidSuits}
                   onChange={(e) => setCookieState(v => ({ ...v, cardCounting: { ...v.cardCounting, voidSuits: e.target.checked } }))}
                 />
-                Track which player is out of which suit
+                {tr("ccVoidSuits")}
               </label>
               <label htmlFor="cc-pairs">
                 <input
@@ -234,7 +246,7 @@ export default function NewMatchPage() {
                   checked={cookieState.cardCounting.pairs}
                   onChange={(e) => setCookieState(v => ({ ...v, cardCounting: { ...v.cardCounting, pairs: e.target.checked } }))}
                 />
-                Track whether a player may still have pairs
+                {tr("ccPairs")}
               </label>
               <label htmlFor="cc-holders">
                 <input
@@ -244,7 +256,7 @@ export default function NewMatchPage() {
                   checked={cookieState.cardCounting.cardHolders}
                   onChange={(e) => setCookieState(v => ({ ...v, cardCounting: { ...v.cardCounting, cardHolders: e.target.checked } }))}
                 />
-                Track remaining cards &amp; possible holders
+                {tr("ccCardHolders")}
               </label>
               <label htmlFor="cc-hands">
                 <input
@@ -254,13 +266,11 @@ export default function NewMatchPage() {
                   checked={cookieState.cardCounting.possibleHands}
                   onChange={(e) => setCookieState(v => ({ ...v, cardCounting: { ...v.cardCounting, possibleHands: e.target.checked } }))}
                 />
-                Track which cards each player may have
+                {tr("ccPossibleHands")}
               </label>
             </fieldset>
           </details>
-          <button type="submit">
-            Start
-          </button>
+          <button type="submit">{tr("startMatch")}</button>
         </form>
       </CookiesProvider>
     </div>

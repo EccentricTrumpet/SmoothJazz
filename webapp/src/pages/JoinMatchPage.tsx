@@ -4,6 +4,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { MatchResponse } from '../abstractions/messages';
 import { CookieState } from '../abstractions/states';
 import { apiUrl } from '../utils/basePath';
+import { useUIOptions } from '../utils/UIOptionsContext';
 
 interface MatchSummary {
   id: number;
@@ -20,6 +21,7 @@ export default function JoinMatchPage() {
   const [matches, setMatches] = useState<MatchSummary[]>([]);
   const [err, setErr] = useState("");
   const navigate = useNavigate();
+  const { lang, toggleLanguage, tr } = useUIOptions();
 
   useEffect(() => {
     const savedOptions = cookie['shengji'];
@@ -42,13 +44,13 @@ export default function JoinMatchPage() {
   const joinById = async (targetId: string) => {
     setErr("");
     if (!cookieState.name.trim()) {
-      setErr("Please enter your player name first.");
+      setErr(tr("errEnterName"));
       return;
     }
     setCookie('shengji', cookieState, { path: '/' });
     const res = await fetch(apiUrl(`/match/${targetId}`));
     if (!res.ok) {
-      setErr(`Match #${targetId} was not found.`);
+      setErr(`#${targetId}: ${tr("errNotFound")}`);
       return;
     }
     const response = await res.text();
@@ -65,39 +67,44 @@ export default function JoinMatchPage() {
   return (
     <div className="sj-page">
       <CookiesProvider>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-          <h1 style={{ margin: 0 }}>Join a match</h1>
-          <Link to="/">Home</Link>
+        <div className="sj-topbar">
+          <h1 style={{ margin: 0, fontSize: "1.6rem" }}>{tr("joinMatchTitle")}</h1>
+          <div className="sj-topbar-actions">
+            <button type="button" className="secondary outline sj-lang-btn" onClick={toggleLanguage}>
+              {lang === "en" ? "中文" : "EN"}
+            </button>
+            <Link to="/">{tr("home")}</Link>
+          </div>
         </div>
         {err && <p style={{ color: '#e05a5a', fontWeight: 600 }}>{err}</p>}
         <form onSubmit={handleSubmit}>
-          <label htmlFor="name">Player name</label>
+          <label htmlFor="name">{tr("playerName")}</label>
           <input
             autoFocus
             id="name"
             type="text"
             name="name"
-            placeholder="Name"
+            placeholder={tr("namePlaceholder")}
             value={cookieState.name}
             onChange={handleNameChange}
             required
           />
-          <label htmlFor="match">Match ID</label>
+          <label htmlFor="match">{tr("matchIdLabel")}</label>
           <input
             id="match"
             type="number"
             name="match"
-            placeholder="Match ID"
+            placeholder={tr("matchIdLabel")}
             value={match}
             onChange={(e) => setMatch(e.target.value)}
             required
           />
-          <button type="submit">Join</button>
+          <button type="submit">{tr("joinBtn")}</button>
         </form>
 
         {matches.length > 0 && (
           <section style={{ marginTop: 24 }}>
-            <h3>Active &amp; Recent Matches</h3>
+            <h3>{tr("activeMatches")}</h3>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
               {matches.slice(-10).reverse().map(m => (
                 <div
@@ -113,9 +120,9 @@ export default function JoinMatchPage() {
                   }}
                 >
                   <div>
-                    <strong>Match #{m.id}</strong> ({m.players.length}/{m.settings.seats} players)
+                    <strong>#{m.id}</strong> ({m.players.length}/{m.settings.seats} {tr("playersWord")})
                     <div style={{ fontSize: '0.82rem', opacity: 0.8 }}>
-                      {m.players.map(p => p.name).join(', ') || 'Empty lobby'}
+                      {m.players.map(p => p.name).join(', ') || tr("emptyLobby")}
                     </div>
                   </div>
                   <button
@@ -123,7 +130,7 @@ export default function JoinMatchPage() {
                     style={{ width: 'auto', margin: 0, padding: '8px 14px' }}
                     onClick={() => joinById(String(m.id))}
                   >
-                    {m.phase === 0 ? 'Join' : 'Rejoin'}
+                    {m.phase === 0 ? tr("joinBtn") : tr("rejoinBtn")}
                   </button>
                 </div>
               ))}

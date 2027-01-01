@@ -92,8 +92,8 @@ export const UIOptionsModal: FC<UIOptionsModalProps> = ({
             value={options.deckStyle}
             onChange={(e) => update("deckStyle", e.target.value as DeckStyle)}
           >
-            <option value="classic">{isZh ? "经典风格 (Classic)" : "Classic"}</option>
-            <option value="high-contrast">{isZh ? "高对比度大字 (High Contrast)" : "High Contrast"}</option>
+            <option value="high-contrast">{isZh ? "四色大字牌 (推荐 · 4-Color)" : "4-Color Jumbo (Recommended)"}</option>
+            <option value="classic">{isZh ? "经典红黑牌 (Classic 2-Color)" : "Classic 2-Color Jumbo"}</option>
           </select>
         </label>
 
@@ -117,6 +117,17 @@ export const UIOptionsModal: FC<UIOptionsModalProps> = ({
             onChange={(e) => update("dockZoom", e.target.checked)}
           />
           {isZh ? "悬停放大效果 (Dock Magnification)" : "Dock-style hover magnification"}
+        </label>
+
+        <label htmlFor="ui-auto-suggest">
+          <input
+            type="checkbox"
+            role="switch"
+            id="ui-auto-suggest"
+            checked={options.autoSuggestPlay}
+            onChange={(e) => update("autoSuggestPlay", e.target.checked)}
+          />
+          {isZh ? "自动推荐出牌 (Auto-Suggest Play)" : "Auto-suggest cards to play"}
         </label>
 
         <button type="button" className="sj-action-btn" style={{ width: "100%", marginTop: 8 }} onClick={onClose}>

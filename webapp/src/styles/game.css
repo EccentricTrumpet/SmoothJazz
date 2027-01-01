@@ -215,6 +215,32 @@ html, body, #root {
   background: rgba(16, 37, 26, 0.08) !important;
 }
 
+.sj-icon-btn.active {
+  background: rgba(245, 185, 66, 0.24) !important;
+  border-color: var(--sj-accent) !important;
+  color: var(--sj-accent) !important;
+}
+
+.sj-kitty-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 0.7rem;
+  font-weight: 800;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(245, 185, 66, 0.22);
+  border: 1px solid #f5b942;
+  color: #fde68a;
+  white-space: nowrap;
+}
+
+[data-theme="light"] .sj-kitty-pill {
+  background: rgba(217, 130, 0, 0.14);
+  border-color: #d98200;
+  color: #92400e;
+}
+
 /* Score Progress Mini-bar */
 .sj-score-pill {
   display: inline-flex;
@@ -237,39 +263,142 @@ html, body, #root {
   transition: width 0.25s ease;
 }
 
-/* Opponents Strip */
-.sj-table .sj-opponents {
+/* =========================================================
+   Spatial Compass Table Layout (Across / Left / Right / Self)
+   ========================================================= */
+.sj-table .sj-arena {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 10px 4px;
+  position: relative;
+  overflow: hidden;
+  gap: 4px;
+}
+
+.sj-seat-across-row {
   flex: 0 0 auto;
   display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  z-index: 12;
+}
+
+.sj-arena-middle {
+  flex: 1 1 0;
+  min-height: 0;
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(100px, 195px) 1fr minmax(100px, 195px);
+  grid-template-areas: "left center right";
+  align-items: stretch;
+  gap: 8px;
+}
+
+.sj-side-col {
+  display: flex;
+  flex-direction: column;
   align-items: stretch;
   justify-content: center;
+  align-self: center;
   gap: 6px;
-  padding: 6px 8px 2px;
-  z-index: 10;
+  z-index: 12;
+}
+
+.sj-side-col.left {
+  grid-area: left;
+  align-items: flex-start;
+}
+
+.sj-side-col.right {
+  grid-area: right;
+  align-items: flex-end;
+}
+
+.sj-center-felt {
+  grid-area: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  gap: 6px;
 }
 
 .sj-seat-badge {
-  flex: 1 1 0;
-  max-width: 190px;
-  min-width: 0;
+  width: 100%;
+  max-width: 196px;
+  min-width: 112px;
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding: 5px 8px;
-  border-radius: 10px;
+  gap: 1px;
+  padding: 5px 9px;
+  border-radius: 11px;
   background: var(--sj-panel-bg);
   border: 2px solid var(--sj-panel-border);
   font-size: 0.78rem;
-  transition: border-color 0.2s;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+.sj-seat-badge.teammate {
+  border-color: #38bdf8;
+  background: linear-gradient(135deg, rgba(12, 46, 62, 0.94), rgba(10, 32, 46, 0.94));
+  box-shadow: 0 0 12px rgba(56, 189, 248, 0.35);
+}
+
+[data-theme="light"] .sj-seat-badge.teammate {
+  background: linear-gradient(135deg, rgba(224, 242, 254, 0.96), rgba(186, 230, 253, 0.96));
+  border-color: #0284c7;
 }
 
 .sj-seat-badge.active {
   border-color: var(--sj-accent);
-  box-shadow: 0 0 10px rgba(245, 185, 66, 0.45);
+  box-shadow: 0 0 14px rgba(245, 185, 66, 0.55);
 }
 
 .sj-seat-badge.winner {
-  border-color: #5ee39a;
+  box-shadow: 0 0 0 2px #5ee39a, 0 0 12px rgba(94, 227, 154, 0.45);
+}
+
+.sj-seat-pos {
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--sj-muted);
+  white-space: nowrap;
+}
+
+[data-theme="light"] .sj-seat-pos {
+  background: rgba(16, 37, 26, 0.08);
+}
+
+.sj-teammate-pill {
+  font-size: 0.7rem;
+  font-weight: 800;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.24);
+  border: 1px solid #38bdf8;
+  color: #7dd3fc;
+  white-space: nowrap;
+}
+
+[data-theme="light"] .sj-teammate-pill {
+  background: rgba(2, 132, 199, 0.14);
+  border-color: #0284c7;
+  color: #0369a1;
 }
 
 .sj-seat-row {
@@ -287,17 +416,32 @@ html, body, #root {
   white-space: nowrap;
 }
 
-/* Center Table Arena */
-.sj-table .sj-arena {
-  flex: 1 1 0;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
+/* Spatial Compass Trick Slots (Positioned close to each player's seat!) */
+.sj-trick-compass {
+  display: grid;
+  grid-template-areas:
+    "left across right"
+    "left self   right";
+  grid-template-columns: 1fr auto 1fr;
+  grid-template-rows: 1fr 1fr;
   align-items: center;
-  justify-content: center;
-  padding: 4px 10px;
-  position: relative;
-  overflow: hidden;
+  justify-items: center;
+  gap: 6px 14px;
+  width: 100%;
+  height: 100%;
+  max-width: 860px;
+  padding: 2px 14px;
+}
+
+.sj-trick-pos-across { grid-area: across; justify-self: center; align-self: start; }
+.sj-trick-pos-left { grid-area: left; justify-self: start; align-self: center; }
+.sj-trick-pos-right { grid-area: right; justify-self: end; align-self: center; }
+.sj-trick-pos-self { grid-area: self; justify-self: center; align-self: end; }
+.sj-trick-pos-center { grid-area: across; }
+
+.sj-trick-slot.teammate {
+  border-color: rgba(56, 189, 248, 0.7);
+  background: rgba(14, 72, 102, 0.34);
 }
 
 .sj-lobby-card {
@@ -329,9 +473,9 @@ html, body, #root {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 3px;
+  gap: 2px;
   background: rgba(0, 0, 0, 0.24);
-  padding: 6px 8px;
+  padding: 4px 7px;
   border-radius: 10px;
   border: 1px solid rgba(255, 255, 255, 0.14);
 }
@@ -345,6 +489,7 @@ html, body, #root {
   font-size: 0.74rem;
   font-weight: 700;
   color: #ffffff;
+  white-space: nowrap;
 }
 
 .sj-trick-cards {
@@ -364,8 +509,13 @@ html, body, #root {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   cursor: pointer;
+  background: transparent !important;
+  border: none !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  box-shadow: none !important;
 }
 
 /* =========================================================
@@ -430,9 +580,9 @@ html, body, #root {
 
 .sj-card-img {
   display: block;
-  border-radius: 7px;
-  border: 1.5px solid #1e1e1e;
-  background: #ffffff;
+  flex: 0 0 auto;
+  border-radius: 9px;
+  background: transparent;
   box-shadow: var(--sj-card-shadow);
   pointer-events: none;
   user-select: none;
@@ -440,20 +590,19 @@ html, body, #root {
 }
 
 .sj-card-trump .sj-card-img {
-  border-color: #d49617;
-  box-shadow: 0 0 0 1px rgba(245, 185, 66, 0.55), var(--sj-card-shadow);
+  box-shadow: 0 0 0 1.5px rgba(245, 185, 66, 0.7), var(--sj-card-shadow);
 }
 
 .sj-trump-tag {
   position: absolute;
-  top: 2px;
-  right: 3px;
-  background: #d97706;
+  top: 40px;
+  left: 3px;
+  background: linear-gradient(135deg, #f59e0b, #d97706);
   color: #ffffff;
   font-size: 10px;
   font-weight: 800;
   line-height: 1;
-  padding: 2px 3px;
+  padding: 2px 4px;
   border-radius: 4px;
   pointer-events: none;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
@@ -520,11 +669,11 @@ html, body, #root {
 .sj-modal-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.65);
+  background: rgba(0, 0, 0, 0.68);
   display: flex;
   align-items: center;
   justify-content: center;
-  z-index: 100;
+  z-index: 180;
   padding: 16px;
 }
 
@@ -534,14 +683,30 @@ html, body, #root {
   border: 1px solid var(--sj-panel-border);
   border-radius: 16px;
   padding: 18px;
-  width: min(560px, 94vw);
+  width: min(540px, 94vw);
   max-height: 84dvh;
   overflow-y: auto;
-  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.5);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.55);
 }
 
-.sj-modal h2, .sj-modal h3, .sj-modal h4, .sj-modal p, .sj-modal label {
+.sj-modal h2, .sj-modal h3, .sj-modal h4, .sj-modal p, .sj-modal label, .sj-modal li {
   color: var(--sj-text);
+}
+
+.sj-modal select {
+  background-color: rgba(255, 255, 255, 0.1);
+  color: var(--sj-text);
+  border-color: var(--sj-panel-border);
+}
+
+[data-theme="light"] .sj-modal select {
+  background-color: #ffffff;
+  color: #10251a;
+}
+
+.sj-modal label {
+  display: block;
+  margin-bottom: 10px;
 }
 
 /* Mobile-specific refinements (< 768px) */
@@ -563,13 +728,43 @@ html, body, #root {
   .sj-score-track {
     display: none;
   }
-  .sj-table .sj-opponents {
+  .sj-table .sj-arena {
     padding: 4px 6px 2px;
-    gap: 4px;
+    gap: 3px;
+  }
+  .sj-arena-middle {
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: auto 1fr;
+    grid-template-areas:
+      "left right"
+      "center center";
+    align-items: start;
+    gap: 4px 8px;
+  }
+  .sj-center-felt {
+    align-self: stretch;
+    width: 100%;
+    height: 100%;
   }
   .sj-seat-badge {
-    padding: 4px 6px;
-    font-size: 0.7rem;
+    min-width: 108px;
+    max-width: 184px;
+    padding: 4px 7px;
+    font-size: 0.72rem;
+  }
+  .sj-seat-pos, .sj-teammate-pill, .sj-kitty-pill {
+    font-size: 0.62rem;
+    padding: 1px 5px;
+  }
+  .sj-trick-compass {
+    gap: 4px 6px;
+    padding: 2px 4px;
+  }
+  .sj-trick-slot {
+    padding: 3px 5px;
+  }
+  .sj-trick-label {
+    font-size: 0.68rem;
   }
   .sj-self-bar {
     font-size: 0.74rem;
@@ -582,5 +777,27 @@ html, body, #root {
     min-height: 44px;
     font-size: 0.94rem !important;
     padding: 8px 12px !important;
+  }
+}
+
+/* Short laptop / desktop viewports (e.g. Chrome with bookmarks + banners) */
+@media (min-width: 768px) and (max-height: 720px) {
+  .sj-table .sj-arena {
+    padding: 4px 10px 2px;
+    gap: 2px;
+  }
+  .sj-seat-badge {
+    padding: 4px 8px;
+    font-size: 0.74rem;
+  }
+  .sj-hand-rows {
+    padding: 12px 0 2px;
+  }
+  .sj-actions {
+    padding-top: 4px;
+  }
+  .sj-action-btn {
+    min-height: 38px;
+    padding: 6px 16px !important;
   }
 }
