@@ -62,11 +62,11 @@ export const ResponsiveHand: FC<ResponsiveHandProps> = ({
   };
 
   const renderRow = (row: CardState[], rowIndex: number) => {
-    const minStep = isMobile ? 32 : 34;
-    const maxStep = isMobile ? 48 : 54;
+    const minStep = isMobile ? 23 : 28;
+    const maxStep = isMobile ? 44 : 52;
     const fitStep =
       row.length > 1
-        ? Math.floor((viewportWidth - cardWidth - 28) / (row.length - 1))
+        ? Math.floor((viewportWidth - cardWidth - 20) / (row.length - 1))
         : maxStep;
     const step = Math.max(minStep, Math.min(maxStep, fitStep));
     const overlap = Math.max(0, cardWidth - step);
