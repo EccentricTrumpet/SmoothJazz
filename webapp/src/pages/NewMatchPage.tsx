@@ -73,6 +73,7 @@ export default function NewMatchPage() {
               setCookieState(values => ({
                 ...values,
                 seats,
+                aiCount: Math.min(values.aiCount, seats - 1),
                 fluidPartnerships: seats % 2 === 1 ? true : values.fluidPartnerships,
               }));
             }}

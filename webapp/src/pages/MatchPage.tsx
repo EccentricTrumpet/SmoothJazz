@@ -106,6 +106,7 @@ export default function MatchPage() {
   const [showOptionsModal, setShowOptionsModal] = useState(false);
   const [showCounterModal, setShowCounterModal] = useState(false);
   const [showLastTrickModal, setShowLastTrickModal] = useState(false);
+  const [showHelpModal, setShowHelpModal] = useState(false);
   const [lastCompletedTrick, setLastCompletedTrick] = useState<CompletedTrickSlot[]>([]);
   const [trickHistory, setTrickHistory] = useState<TrickRecord[]>([]);
   const [dragPlayActive, setDragPlayActive] = useState(false);
@@ -549,11 +550,14 @@ export default function MatchPage() {
       setBoard(prev => prev.update({ game: GamePhase.Waiting }));
       socket?.emit("next", new PlayerEvent(matchId, this.pid()));
     };
-    pick = (picked: CardState) => setPlayers(prev => prev.map(player => player.update({
-      hand: player.hand.map(card => card.reset({
-        picked: (card.id === picked.id && (match.settings.debug || player.pid === PID)) !== card.next.picked
-      }))
-    })));
+    pick = (picked: CardState) => {
+      if (error.show) setError(new ErrorState());
+      setPlayers(prev => prev.map(player => player.update({
+        hand: player.hand.map(card => card.reset({
+          picked: (card.id === picked.id && (match.settings.debug || player.pid === PID)) !== card.next.picked
+        }))
+      })));
+    };
     play = () => {
       setPlayers(prev => prev.map(player => player.updateFocus()));
       socket?.emit("play", new CardsEvent(matchId, this.pid(), this.picked()));
@@ -727,7 +731,7 @@ export default function MatchPage() {
           <button type="button" className="sj-icon-btn" onClick={() => setShowOptionsModal(true)} aria-label={tr("options")}>
             ⚙
           </button>
-          <button type="button" className="sj-icon-btn" onClick={() => navigate("/tutorial")} aria-label={tr("tutorial")}>
+          <button type="button" className="sj-icon-btn" onClick={() => setShowHelpModal(true)} aria-label={tr("tutorial")}>
             ?
           </button>
         </div>
@@ -1093,7 +1097,7 @@ export default function MatchPage() {
                             height: trickCardH,
                             marginLeft: i === 0 ? 0 : -Math.round(trickCardW * 0.52),
                           }}
-                          src={require(`../assets/${card.suit}${card.rank}.png`)}
+                          src={require(`../assets/${card.suit === Suit.Unknown ? "red.png" : `${card.suit}${card.rank}.png`}`)}
                           alt={card.toString()}
                         />
                       ))}
@@ -1119,6 +1123,54 @@ export default function MatchPage() {
                 <li key={idx} style={{ marginBottom: 4 }}>{l}</li>
               ))}
             </ul>
+          </div>
+        </div>
+      )}
+
+      {showHelpModal && (
+        <div className="sj-modal-backdrop" onClick={() => setShowHelpModal(false)}>
+          <div className="sj-modal" onClick={(e) => e.stopPropagation()} data-testid="help-modal">
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
+              <h3 style={{ margin: 0 }}>{lang === "zh" ? "升级规则速查" : "Sheng Ji Quick Help"}</h3>
+              <button type="button" className="sj-icon-btn" onClick={() => setShowHelpModal(false)}>✕</button>
+            </div>
+            <ul style={{ paddingLeft: 18, margin: "0 0 14px", fontSize: "0.9rem", lineHeight: 1.55 }}>
+              <li>
+                {lang === "zh"
+                  ? "主牌大小：大王 > 小王 > 正主级牌 > 副主级牌 > 主花色 A~3（手牌中带金色「主」标）。"
+                  : "Trump order: Big Joker > Small Joker > Trump-suit Level > Off-suit Level > Trump A..3 (marked with gold ★)."}
+              </li>
+              <li>
+                {lang === "zh"
+                  ? "跟牌规则：必须跟领出花色；领出对子或拖拉机时，手里同花色有对子/拖拉机必须跟出。"
+                  : "Follow suit: You must follow the led suit. If a pair or tractor is led and you hold one in that suit, you must play it."}
+              </li>
+              <li>
+                {lang === "zh"
+                  ? "分牌：5 = 5分，10 = 10分，K = 10分。两副牌局闲家抓够 80 分即可上台。"
+                  : "Points: 5 = 5 pts, 10 = 10 pts, K = 10 pts. Attackers need 80+ pts (2 decks) to take over."}
+              </li>
+              <li>
+                {lang === "zh"
+                  ? "操作提示：点击选牌后点底部按钮，或直接向上拖动选中的牌松手出牌。"
+                  : "Controls: Tap cards to select and tap the bottom button, or drag selected card(s) upward to play."}
+              </li>
+            </ul>
+            <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+              <a
+                role="button"
+                className="secondary"
+                href={`${getBasePath()}/tutorial`}
+                target="_blank"
+                rel="noreferrer"
+                style={{ margin: 0, padding: "8px 14px", fontSize: "0.86rem" }}
+              >
+                {lang === "zh" ? "打开互动教程 ↗" : "Open Interactive Tutorial ↗"}
+              </a>
+              <button type="button" className="sj-action-btn" onClick={() => setShowHelpModal(false)}>
+                {tr("done")}
+              </button>
+            </div>
           </div>
         </div>
       )}

@@ -372,3 +372,53 @@ const STRINGS: Record<Language, Record<string, string>> = {
 export function t(lang: Language, key: string): string {
   return STRINGS[lang]?.[key] || STRINGS.en[key] || key;
 }
+
+const ERROR_ZH_TITLES: Record<string, string> = {
+  "Invalid play": "无效出牌",
+  "Invalid action": "当前无法操作",
+  "Invalid bid": "亮主无效",
+  "Invalid chao di": "抄底无效",
+  "Invalid kitty": "埋底无效",
+  "Invalid cards": "手牌无效",
+  "Match paused": "对局已暂停",
+  "Cannot pause": "无法暂停",
+  "Cannot resume": "无法恢复",
+  "Cannot leave": "无法离开",
+  "Toss failed": "甩牌失败",
+  "Illegal format for pair": "必须跟对子",
+  "Illegal format for tractor": "必须跟拖拉机",
+  "Match in progress": "对局已开始",
+};
+
+const ERROR_ZH_MESSAGES: Record<string, string> = {
+  "Must follow suit.": "必须跟同花色牌（已为你蓝框高亮可选牌）。",
+  "Wrong number of cards.": "出牌张数必须与领出张数一致。",
+  "Leading play must be suited.": "领出必须全部为同一花色（或全为主牌）。",
+  "Must play at least 1 card.": "请至少选择一张牌。",
+  "It's not your turn.": "当前还没有轮到你操作。",
+  "You can't do that right now.": "当前阶段无法执行该操作。",
+  "You must bid trump ranks or joker pairs.": "只能用当前级牌或一对大小王亮主。",
+  "Your bid wasn't high enough.": "亮主牌力不够大，无法反主。",
+  "You can only fortify your bid.": "你只能用同花色级牌加固自己的主牌。",
+  "Resume the match to continue playing.": "请先点击恢复对局再继续出牌。",
+  "There are available pairs to play.": "手里有同花色对子，必须优先跟对子。",
+  "There are available tractors to play.": "手里有同花色拖拉机，必须优先跟拖拉机。",
+  "You don't have those cards.": "你手中没有这些牌。",
+};
+
+export function translateServerError(
+  lang: Language,
+  title: string,
+  message: string
+): { title: string; message: string } {
+  if (lang !== "zh") return { title, message };
+  const zhTitle = ERROR_ZH_TITLES[title] || title;
+  let zhMsg = ERROR_ZH_MESSAGES[message] || message;
+  if (message.startsWith("Wrong number of cards (expected")) {
+    const m = message.match(/expected (\d+)/);
+    zhMsg = m ? `埋底牌张数错误，请选择 ${m[1]} 张牌。` : "埋底牌张数错误。";
+  } else if (message.startsWith("Another player holds a higher card")) {
+    zhMsg = "其他玩家持有更大的同花色牌，甩牌失败！已强制出最小牌并罚分。";
+  }
+  return { title: zhTitle, message: zhMsg };
+}
