@@ -310,11 +310,12 @@ html, body, #root {
 .sj-hand-rows {
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: flex-start;
   gap: 0;
   width: 100%;
-  padding: 16px 4px 4px;
+  padding: 28px 4px 6px;
   overflow-x: auto;
+  overflow-y: visible;
   -webkit-overflow-scrolling: touch;
 }
 
@@ -322,24 +323,28 @@ html, body, #root {
   display: flex;
   align-items: flex-end;
   justify-content: center;
+  margin: 0 auto;
   min-width: min-content;
-  padding: 0 8px;
+  padding: 0 6px;
 }
 
 .sj-hand-row + .sj-hand-row {
-  margin-top: -46px;
+  margin-top: -54px;
 }
 
 .sj-card-btn {
   position: relative;
   padding: 0 !important;
-  margin: 0 !important;
+  margin-top: 0 !important;
+  margin-bottom: 0 !important;
+  margin-right: 0 !important;
   border: none !important;
   background: transparent !important;
   width: auto !important;
   cursor: pointer;
   flex: 0 0 auto;
   touch-action: manipulation;
+  box-shadow: none !important;
 }
 
 .sj-card-img {
@@ -453,7 +458,7 @@ html, body, #root {
     font-size: 0.76rem;
   }
   .sj-hand-row + .sj-hand-row {
-    margin-top: -42px;
+    margin-top: -56px;
   }
   .sj-action-btn {
     flex: 1 1 auto;

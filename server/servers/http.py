@@ -1,3 +1,4 @@
+import os
 import time
 
 from core.metrics import metrics
@@ -5,6 +6,21 @@ from flask import Flask, abort, g, request
 from flask.views import MethodView
 from flask_cors import CORS
 from services.match import MatchService
+
+
+class PrefixMiddleware:
+    """Allow hosting under a subpath (e.g. /smoothjazz) while also working at /."""
+
+    def __init__(self, app, prefix: str) -> None:
+        self.app = app
+        self.prefix = prefix.rstrip("/")
+
+    def __call__(self, environ, start_response):
+        path = environ.get("PATH_INFO", "")
+        if self.prefix and (path == self.prefix or path.startswith(self.prefix + "/")):
+            environ["PATH_INFO"] = path[len(self.prefix) :] or "/"
+            environ["SCRIPT_NAME"] = self.prefix
+        return self.app(environ, start_response)
 
 
 class MatchPost(MethodView):
@@ -93,5 +109,9 @@ def init_http(service: MatchService, static_path: str) -> Flask:
 
     # Redirect all other routes to index.html (React app)
     app.register_error_handler(404, lambda e: app.send_static_file("index.html"))
+
+    base_path = os.environ.get("SMOOTHJAZZ_BASE_PATH", "/smoothjazz")
+    if base_path:
+        app.wsgi_app = PrefixMiddleware(app.wsgi_app, base_path)
 
     return app
