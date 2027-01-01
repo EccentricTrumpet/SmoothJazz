@@ -1419,7 +1419,10 @@ export default function MatchPage() {
                     type="button"
                     className="sj-action-btn secondary"
                     data-testid="manual-hint-btn"
-                    onClick={() => applyHint()}
+                    onClick={(e) => {
+                      applyHint();
+                      e.currentTarget.blur();
+                    }}
                   >
                     💡 {tr("manualHint")}
                   </button>
