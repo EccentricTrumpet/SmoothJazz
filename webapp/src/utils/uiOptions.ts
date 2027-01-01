@@ -14,6 +14,7 @@ export interface UIOptions {
   dockZoom: boolean;
   autoSuggestPlay: boolean;
   soundEnabled: boolean;
+  quickDoubleTap: boolean;
 }
 
 const STORAGE_KEY = "smoothjazz_ui_options";
@@ -28,6 +29,7 @@ export const DEFAULT_UI_OPTIONS: UIOptions = {
   dockZoom: true,
   autoSuggestPlay: false,
   soundEnabled: true,
+  quickDoubleTap: true,
 };
 
 export function loadUIOptions(): UIOptions {

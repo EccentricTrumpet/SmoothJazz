@@ -10,9 +10,12 @@ interface ResponsiveHandProps {
   viewportWidth: number;
   viewportHeight: number;
   onPick: (card: CardState) => void;
+  onQuickPlay?: (card: CardState) => void;
   onDropPlay?: (card: CardState) => void;
   onDragActiveChange?: (active: boolean) => void;
   canDragPlay?: boolean;
+  quickDoubleTap?: boolean;
+  kbFocusedCardId?: number | null;
   animationDuration?: number;
   highContrast?: boolean;
   fanOut?: boolean;
@@ -28,9 +31,12 @@ export const ResponsiveHand: FC<ResponsiveHandProps> = ({
   viewportWidth,
   viewportHeight,
   onPick,
+  onQuickPlay,
   onDropPlay,
   onDragActiveChange,
   canDragPlay = false,
+  quickDoubleTap = true,
+  kbFocusedCardId = null,
   animationDuration = 0.16,
   highContrast = true,
   fanOut = true,
@@ -41,6 +47,7 @@ export const ResponsiveHand: FC<ResponsiveHandProps> = ({
 }) => {
   const [hoveredKey, setHoveredKey] = useState<{ row: number; idx: number } | null>(null);
   const didDragRef = useRef(false);
+  const lastTapRef = useRef<{ id: number; time: number } | null>(null);
 
   const sorted = [...cards].sort((a, b) => trump.orderOf(a) - trump.orderOf(b));
   const isMobile = viewportWidth < 768;
@@ -152,9 +159,10 @@ export const ResponsiveHand: FC<ResponsiveHandProps> = ({
             }
           }
 
-          const targetY = (picked ? (isMobile ? -16 : -20) : 0) + arcDropY + dockLift;
-          const targetScale = Math.max(picked ? 1.03 : 1, dockScale);
-          const isHovered = hoveredKey?.row === rowIndex && hoveredKey?.idx === i;
+          const isKbFocused = kbFocusedCardId === card.id;
+          const targetY = (picked ? (isMobile ? -16 : -20) : isKbFocused ? -10 : 0) + arcDropY + dockLift;
+          const targetScale = Math.max(picked ? 1.03 : isKbFocused ? 1.05 : 1, dockScale);
+          const isHovered = (hoveredKey?.row === rowIndex && hoveredKey?.idx === i) || isKbFocused;
 
           return (
             <motion.button
@@ -163,7 +171,7 @@ export const ResponsiveHand: FC<ResponsiveHandProps> = ({
               data-testid={`hand-card-${card.id}`}
               aria-label={card.card().toString()}
               aria-pressed={picked}
-              className={`sj-card-btn ${isTrumpCard ? "sj-card-trump" : ""} ${picked ? "sj-card-picked" : ""} ${focus ? "sj-card-focus" : ""}`}
+              className={`sj-card-btn ${isTrumpCard ? "sj-card-trump" : ""} ${picked ? "sj-card-picked" : ""} ${focus ? "sj-card-focus" : ""} ${isKbFocused ? "sj-card-kb-focus" : ""}`}
               style={{
                 marginLeft: i === 0 ? 0 : -overlap,
                 zIndex: rowIndex * 40 + i + (isHovered ? 60 : 0),
@@ -189,6 +197,19 @@ export const ResponsiveHand: FC<ResponsiveHandProps> = ({
               }}
               onClick={() => {
                 if (didDragRef.current) return;
+                const now = Date.now();
+                if (
+                  quickDoubleTap &&
+                  onQuickPlay &&
+                  lastTapRef.current &&
+                  lastTapRef.current.id === card.id &&
+                  now - lastTapRef.current.time <= 340
+                ) {
+                  lastTapRef.current = null;
+                  onQuickPlay(card);
+                  return;
+                }
+                lastTapRef.current = { id: card.id, time: now };
                 onPick(card);
               }}
             >

@@ -155,6 +155,7 @@ export default function MatchPage() {
   const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
   const [hintReason, setHintReason] = useState<HintReasonKey | null>(null);
   const [roundSummary, setRoundSummary] = useState<RoundSummaryData | null>(null);
+  const [kbFocusedCardId, setKbFocusedCardId] = useState<number | null>(null);
 
   // Countdown tick for turn action timer
   useEffect(() => {
@@ -795,6 +796,33 @@ export default function MatchPage() {
       );
   const trickCardW = Math.round(trickCardH / 1.4);
 
+  const handleQuickPlay = useCallback((card: CardState) => {
+    if (!selfPlayer || !socket || board.match !== MatchPhase.Started) return;
+    if (board.game !== GamePhase.Play || !isMyTurn) return;
+
+    const activePlays = players.filter(p => p.play.length > 0);
+    const ledCount = activePlays.length > 0 ? activePlays[0].play.length : 1;
+
+    let cardsToSend: Card[] = [];
+    if (ledCount <= 1) {
+      cardsToSend = [card.card()];
+    } else if (ledCount === 2) {
+      const twin = selfPlayer.hand.find(
+        c => c.id !== card.id && c.suit === card.suit && c.rank === card.rank
+      );
+      if (twin) {
+        cardsToSend = [card.card(), twin.card()];
+      }
+    }
+
+    if (cardsToSend.length > 0) {
+      setHintReason(null);
+      setKbFocusedCardId(null);
+      setPlayers(prev => prev.map(player => player.updateFocus()));
+      socket.emit("play", new CardsEvent(matchId, controlledPid, cardsToSend));
+    }
+  }, [selfPlayer, socket, board.match, board.game, isMyTurn, players, matchId, controlledPid]);
+
   const handleDropPlay = (draggedCard: CardState) => {
     if (!selfPlayer) return;
     const currentPicked = selfPlayer.hand.filter(c => c.next.picked).map(c => c.card());
@@ -954,11 +982,30 @@ export default function MatchPage() {
     prevTurnRef.current = activeTurn;
   }, [board.match, board.game, isMyTurn]);
 
-  // Keyboard shortcut: press Enter on laptop/desktop to submit selected cards
+  // Fast laptop keyboard shortcuts:
+  // Enter = play selected cards, Space = hint/select suggested, Esc = clear/close, Left/Right/Up = navigate & pick
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== "Enter" || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
+      const activeEl = document.activeElement as HTMLElement | null;
+      const tag = activeEl?.tagName || "";
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+
+      if (e.key === "Escape") {
+        if (showChatPopover) { setShowChatPopover(false); return; }
+        if (showKittyModal) { setShowKittyModal(false); return; }
+        if (showLogsModal) { setShowLogsModal(false); return; }
+        if (showOptionsModal) { setShowOptionsModal(false); return; }
+        if (showCounterModal) { setShowCounterModal(false); return; }
+        if (showLastTrickModal) { setShowLastTrickModal(false); return; }
+        if (showHelpModal) { setShowHelpModal(false); return; }
+        setKbFocusedCardId(null);
+        clearSelection();
+        return;
+      }
+
       if (
+        showChatPopover ||
         showKittyModal ||
         showLogsModal ||
         showOptionsModal ||
@@ -968,27 +1015,71 @@ export default function MatchPage() {
       ) {
         return;
       }
-      const activeEl = document.activeElement as HTMLElement | null;
-      const tag = activeEl?.tagName || "";
-      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+
+      if (board.match !== MatchPhase.Started) return;
+
+      if (e.key === " " || e.code === "Space") {
+        if (
+          (board.game === GamePhase.Play && isMyTurn) ||
+          (board.game === GamePhase.Kitty && isMyTurn) ||
+          board.game === GamePhase.Draw
+        ) {
+          e.preventDefault();
+          applyHint();
+        }
+        return;
+      }
+
+      if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && selfPlayer && selfPlayer.hand.length > 0) {
+        e.preventDefault();
+        const sorted = [...selfPlayer.hand].sort((a, b) => board.trump.orderOf(a) - board.trump.orderOf(b));
+        const curIdx = sorted.findIndex(c => c.id === kbFocusedCardId);
+        const nextIdx =
+          curIdx < 0
+            ? e.key === "ArrowRight" ? 0 : sorted.length - 1
+            : (curIdx + (e.key === "ArrowRight" ? 1 : -1) + sorted.length) % sorted.length;
+        setKbFocusedCardId(sorted[nextIdx].id);
+        return;
+      }
+
+      if ((e.key === "ArrowUp" || e.key === "ArrowDown") && kbFocusedCardId !== null && selfPlayer) {
+        e.preventDefault();
+        const target = selfPlayer.hand.find(c => c.id === kbFocusedCardId);
+        if (target) {
+          setHintReason(null);
+          setPlayers(prev => prev.map(player =>
+            player.pid !== selfPlayer.pid
+              ? player
+              : player.update({
+                  hand: player.hand.map(card =>
+                    card.id === target.id ? card.reset({ picked: !card.next.picked }) : card
+                  ),
+                })
+          ));
+        }
+        return;
+      }
+
+      if (e.key !== "Enter") return;
       // Allow Enter from body or focused card buttons (prevent card button click from toggling selection!)
       const isCardBtn = Boolean(activeEl?.classList?.contains("sj-card-btn"));
       if (tag === "BUTTON" && !isCardBtn) return;
 
-      if (board.match !== MatchPhase.Started) return;
-
       if (board.game === GamePhase.Play && isMyTurn && pickedCards.length > 0) {
         e.preventDefault();
+        setKbFocusedCardId(null);
         setPlayers(prev => prev.map(player => player.updateFocus()));
         socket?.emit("play", new CardsEvent(matchId, controlledPid, pickedCards.map(c => c.card())));
       } else if (board.game === GamePhase.Kitty && isMyTurn && pickedCards.length === kittySize) {
         e.preventDefault();
+        setKbFocusedCardId(null);
         socket?.emit("kitty", new CardsEvent(matchId, controlledPid, pickedCards.map(c => c.card())));
       } else if (board.game === GamePhase.Draw && pickedCards.length > 0) {
         e.preventDefault();
         socket?.emit("bid", new CardsEvent(matchId, controlledPid, pickedCards.map(c => c.card())));
       } else if (board.game === GamePhase.End) {
         e.preventDefault();
+        setRoundSummary(null);
         setBoard(prev => prev.update({ game: GamePhase.Waiting }));
         socket?.emit("next", new PlayerEvent(matchId, controlledPid));
       }
@@ -999,12 +1090,18 @@ export default function MatchPage() {
   }, [
     board.match,
     board.game,
+    board.trump,
     isMyTurn,
     pickedCards,
     kittySize,
     socket,
     matchId,
     controlledPid,
+    selfPlayer,
+    kbFocusedCardId,
+    applyHint,
+    clearSelection,
+    showChatPopover,
     showKittyModal,
     showLogsModal,
     showOptionsModal,
@@ -1497,9 +1594,12 @@ export default function MatchPage() {
               viewportWidth={viewport.width}
               viewportHeight={viewport.height}
               onPick={(card) => control.pick(card)}
+              onQuickPlay={handleQuickPlay}
               onDropPlay={handleDropPlay}
               onDragActiveChange={setDragPlayActive}
               canDragPlay={canDragPlay}
+              quickDoubleTap={uiOptions.quickDoubleTap}
+              kbFocusedCardId={kbFocusedCardId}
               animationDuration={animDuration}
               highContrast={fourColorDeck}
               fanOut={uiOptions.fanOut}
@@ -1863,8 +1963,8 @@ export default function MatchPage() {
               </li>
               <li>
                 {lang === "zh"
-                  ? "操作提示：点击选牌后点底部按钮，或直接向上拖动选中的牌松手出牌。"
-                  : "Controls: Tap cards to select and tap the bottom button, or drag selected card(s) upward to play."}
+                  ? "快捷操作：双击手牌快速出单牌/对子；电脑端按 Space 推荐选牌、Enter 出牌、Esc 重选、←/→/↑ 键盘选牌。"
+                  : "Fast Controls: Double-click/double-tap a card to Quick-Play singles/pairs; on laptop press Space for Hint, Enter to Play, Esc to Clear, or ←/→/↑ to pick cards."}
               </li>
             </ul>
             <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
