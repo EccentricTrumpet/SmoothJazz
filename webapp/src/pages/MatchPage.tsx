@@ -165,6 +165,20 @@ export default function MatchPage() {
 
     let currentTrick: TrickRecord | null = null;
     let latestTrump = new TrumpState();
+    let queueGeneration = 0;
+    let playQueue: Promise<void> = Promise.resolve();
+
+    const enqueuePlayAction = (fn: (gen: number) => Promise<void>) => {
+      const gen = queueGeneration;
+      playQueue = playQueue
+        .then(async () => {
+          if (gen !== queueGeneration) return;
+          await fn(gen);
+        })
+        .catch((err) => {
+          console.error("Failed processing queued play event:", err);
+        });
+    };
 
     const recordTrickPlay = (pid: number, cards: Card[], trickCompleted: boolean) => {
       if (!currentTrick) {
@@ -241,22 +255,25 @@ export default function MatchPage() {
       });
     };
 
-    const cleanupTrickAsync = async (score?: number, activePID?: number) => {
+    const cleanupTrickAsync = async (gen: number, score?: number, activePID?: number) => {
       await new Promise(f => setTimeout(f, getTrickCleanupDelay(loadUIOptions().animationSpeed)));
+      if (gen !== queueGeneration) return;
 
-      setPlayers(prev => {
-        const trash: CardState[] = [];
-        const nextPlayers = prev.map(player => {
-          player.play.forEach(card => trash.push(card.reset({ turn: 0 })));
+      setPlayers(prev =>
+        prev.map(player => {
+          player.play.forEach(card => card.reset({ turn: 0 }));
           return player.update({ play: [] });
-        });
+        })
+      );
 
-        setBoard(prev => prev.update({
-          trash: [...prev.trash, ...trash], activePID: activePID, winnerPID: -1, score: score
-        }));
+      setBoard(prev => prev.update({
+        activePID: activePID,
+        winnerPID: -1,
+        score: score,
+      }));
 
-        return nextPlayers;
-      });
+      // Brief render frame pause so Trick N clears cleanly before any queued Trick N+1 lead renders
+      await new Promise(f => setTimeout(f, 60));
     };
 
     const withdrawPlaying = (ignorePlayer: number | undefined = undefined) => {
@@ -327,6 +344,7 @@ export default function MatchPage() {
     });
 
     socket.on("start", (obj) => {
+      queueGeneration += 1;
       const update = new StartUpdate(obj);
       addLog(`Level ${rankLabel(update.rank)} game started`);
 
@@ -419,48 +437,55 @@ export default function MatchPage() {
       });
     });
 
-    socket.on("play", async (obj) => {
+    socket.on("play", (obj) => {
       const update = new CardsUpdate(obj);
-      playCards(update);
+      enqueuePlayAction(async (gen) => {
+        playCards(update);
 
-      if (update.score === undefined) {
-        setBoard(prev => prev.update({ activePID: update.nextPID }));
-      } else {
-        await cleanupTrickAsync(update.score, update.nextPID);
-      }
+        if (update.score === undefined) {
+          setBoard(prev => prev.update({ activePID: update.nextPID }));
+        } else {
+          await cleanupTrickAsync(gen, update.score, update.nextPID);
+        }
+      });
     });
 
-    socket.on("end", async (obj) => {
+    socket.on("end", (obj) => {
       const update = new EndUpdate(obj);
-      playCards(update.play);
-      await cleanupTrickAsync(update.play.score);
-      await new Promise(f => setTimeout(f, 850));
+      enqueuePlayAction(async (gen) => {
+        playCards(update.play);
+        await cleanupTrickAsync(gen, update.play.score);
+        if (gen !== queueGeneration) return;
+        await new Promise(f => setTimeout(f, 850));
+        if (gen !== queueGeneration) return;
 
-      const kittyCards = toCardDict(update.kitty.cards);
-      setBoard(prev => {
-        prev.kitty.forEach(card => card.update(kittyCards.get(card.id)));
-        setPlayers(prevPlayers => prevPlayers.map(player => {
-          if (player.pid === update.kitty.pid) {
-            const pName = prevPlayers.find(p => p.pid === update.kitty.pid)?.name;
-            addLog(`${pName}'s kitty: ${update.kitty.cards.map(c => c.toString()).join(", ")}`);
-            addLog(`${prev.defenders.includes(update.kitty.nextPID!) ? "Defenders" : "Attackers"} won (score: ${update.kitty.score})`);
-          }
-          return player.update({
-            level: update.levels.get(player.pid),
-            play: player.pid === update.kitty.pid ? prev.kitty : player.play
+        const kittyCards = toCardDict(update.kitty.cards);
+        setBoard(prev => {
+          prev.kitty.forEach(card => card.update(kittyCards.get(card.id)));
+          setPlayers(prevPlayers => prevPlayers.map(player => {
+            if (player.pid === update.kitty.pid) {
+              const pName = prevPlayers.find(p => p.pid === update.kitty.pid)?.name;
+              addLog(`${pName}'s kitty: ${update.kitty.cards.map(c => c.toString()).join(", ")}`);
+              addLog(`${prev.defenders.includes(update.kitty.nextPID!) ? "Defenders" : "Attackers"} won (score: ${update.kitty.score})`);
+            }
+            return player.update({
+              level: update.levels.get(player.pid),
+              play: player.pid === update.kitty.pid ? prev.kitty : player.play
+            });
+          }));
+
+          return prev.update({
+            kitty: [],
+            activePID: update.kitty.nextPID,
+            game: GamePhase.End,
+            score: update.kitty.score,
           });
-        }));
-
-        return prev.update({
-          kitty: [],
-          activePID: update.kitty.nextPID,
-          game: GamePhase.End,
-          score: update.kitty.score,
         });
       });
     });
 
     socket.on("sync", (obj) => {
+      queueGeneration += 1;
       const viewerPid = Number(obj.viewerPid);
       thisPID = viewerPid;
       setPID(viewerPid);
@@ -519,6 +544,7 @@ export default function MatchPage() {
     socket.emit("join", new JoinEvent(Number(matchId), name));
 
     return () => {
+      queueGeneration += 1;
       ["timer", "sync", "end", "play", "chao_di", "kitty", "bid", "draw", "match", "start", "join", "leave", "error"]
         .forEach(ev => socket.off(ev));
     };
