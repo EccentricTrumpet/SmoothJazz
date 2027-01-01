@@ -66,6 +66,7 @@ class Game:
         )
         self._turn_timeout: int = max(0, int(self._options.get("turnTimeout", 0)))
         self.turn_deadline: float | None = None
+        self._bid_grace_until: float = 0.0
 
         # Protected for testing
         self._kitty_pid = lead
@@ -108,6 +109,8 @@ class Game:
 
         if self._auto_deal and len(self._deck) > self._kitty_size:
             self._auto_deal_hands(room)
+            if any(not p.is_ai for p in self.__players.all()):
+                self._bid_grace_until = time.time() + 3.5
         self._reset_timer(room)
 
     def _reset_timer(self, room: Room | None = None) -> None:
@@ -270,6 +273,12 @@ class Game:
 
         pid = active.pid
         if self.phase == GamePhase.DRAW:
+            if (
+                len(self._deck) == self._kitty_size
+                and any(not p.is_ai for p in self.__players.all())
+                and time.time() < getattr(self, "_bid_grace_until", 0.0)
+            ):
+                return False
             self.draw(PlayerEvent(active.sid, {"matchId": match_id, "playerId": pid}), room)
             return True
 
@@ -442,6 +451,10 @@ class Game:
             )
 
         next_pid = self._active_pid if len(self._deck) == self._kitty_size else None
+        if len(self._deck) == self._kitty_size and any(
+            not p.is_ai for p in self.__players.all()
+        ):
+            self._bid_grace_until = time.time() + 3.0
         room.public("bid", CardsUpdate(event.pid, event.cards, next_pid=next_pid))
 
     def call_partner(self, event: CallPartnerEvent, room: Room) -> None:
