@@ -279,6 +279,8 @@ const STRINGS: Record<Language, Record<string, string>> = {
     chatThanksPoints: "Thanks for the points! 💰",
     chatTeamwork: "Great teamwork! 🤝",
     chatOops: "Oops, my bad! 😅",
+    trumpsLeftShort: "Trumps",
+    ptsLeftShort: "Pts left",
   },
   zh: {
     appSubtitle: "支持手机与电脑端畅玩升级（拖拉机），支持好友联机或 AaronAI 人机对战。",
@@ -462,6 +464,8 @@ const STRINGS: Record<Language, Record<string, string>> = {
     chatThanksPoints: "谢谢垫分！💰",
     chatTeamwork: "配合默契！🤝",
     chatOops: "不好意思，打错了 😅",
+    trumpsLeftShort: "余主",
+    ptsLeftShort: "余分",
   },
 };
 

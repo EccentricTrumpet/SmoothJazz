@@ -55,6 +55,8 @@ export interface CardCounterSummary {
   voidSuitsByPlayer: Record<number, EffectiveSuit[]>;
   noPairsByPlayer: Record<number, EffectiveSuit[]>;
   remainingBySuit: Record<EffectiveSuit, { key: string; label: string; count: number; possiblePids: number[] }[]>;
+  remainingTrumpsOutside: number;
+  remainingPointsUnplayed: number;
 }
 
 const RANK_LABELS: Record<number, string> = { 1: "A", 11: "J", 12: "Q", 13: "K" };
@@ -84,9 +86,16 @@ export function computeCardCounter(
 
   viewerHand.forEach(addSeen);
 
+  let playedPoints = 0;
+  const cardPts = (c: Card) =>
+    c.suit === Suit.Joker ? 0 : c.rank === 5 ? 5 : c.rank === 10 || c.rank === 13 ? 10 : 0;
+
   for (const trick of tricks) {
     for (const play of trick.plays) {
-      play.cards.forEach(addSeen);
+      for (const c of play.cards) {
+        addSeen(c);
+        playedPoints += cardPts(c);
+      }
       if (play.pid === trick.leadPid) continue;
       const followedAll = play.cards.every((c) => effectiveSuitOf(c, trump) === trick.leadSuit);
       if (!followedAll) {
@@ -142,5 +151,14 @@ export function computeCardCounter(
     noPairsByPlayer[pid] = Array.from(noPairSets[pid]);
   });
 
-  return { voidSuitsByPlayer, noPairsByPlayer, remainingBySuit };
+  const remainingTrumpsOutside = remainingBySuit.TRUMP.reduce((acc, item) => acc + item.count, 0);
+  const remainingPointsUnplayed = Math.max(0, decks * 100 - playedPoints);
+
+  return {
+    voidSuitsByPlayer,
+    noPairsByPlayer,
+    remainingBySuit,
+    remainingTrumpsOutside,
+    remainingPointsUnplayed,
+  };
 }
