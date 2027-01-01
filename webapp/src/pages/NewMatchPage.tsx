@@ -72,6 +72,19 @@ export default function NewMatchPage() {
             <option value={7}>7 players (3 decks, fluid partnerships)</option>
             <option value={8}>8 players (4 decks)</option>
           </select>
+          <label htmlFor="aiCount">AI players (AaronAI bots)</label>
+          <select
+            id="aiCount"
+            name="aiCount"
+            value={Math.min(cookieState.aiCount, cookieState.seats - 1)}
+            onChange={(e) => setCookieState(values => ({ ...values, aiCount: Number(e.target.value) }))}
+          >
+            {Array.from({ length: cookieState.seats }, (_, i) => (
+              <option key={i} value={i}>
+                {i === 0 ? "0 AI bots (all human players)" : i === cookieState.seats - 1 ? `${i} AI bots (Solo vs AI)` : `${i} AI bot${i > 1 ? 's' : ''}`}
+              </option>
+            ))}
+          </select>
           <details>
             <summary>Settings</summary>
             <fieldset>
