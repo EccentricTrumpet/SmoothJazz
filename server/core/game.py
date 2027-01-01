@@ -167,12 +167,28 @@ class Game:
 
         # Process play event and play cards from player's hands
         player = self.__players[event.pid]
+        other_players = [p for p in self.__players.all() if p.pid != event.pid]
         trick = self._tricks[-1]
-        trick.play(player, event.cards)
+        trick.play(player, event.cards, other_players)
+
+        played_cards = trick.last_played_cards or event.cards
+        if trick.toss_failed:
+            if event.pid in self.__players.defenders():
+                self._score += trick.toss_penalty
+            else:
+                self._score = max(0, self._score - trick.toss_penalty)
+            room.reply(
+                "error",
+                PlayerError(
+                    "Toss failed",
+                    f"Another player holds a higher card in that suit. Forced to play the lowest failing unit ({trick.toss_penalty} pt penalty).",
+                    played_cards,
+                ),
+            )
 
         # Update play states
         self._active_pid = self.__players.next(self._active_pid)
-        update = CardsUpdate(event.pid, event.cards, self._active_pid, trick.winner_pid)
+        update = CardsUpdate(event.pid, played_cards, self._active_pid, trick.winner_pid)
 
         if not trick.ended:
             return room.public("play", update)

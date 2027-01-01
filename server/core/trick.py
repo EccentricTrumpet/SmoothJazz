@@ -5,6 +5,8 @@ from core.format import Format
 
 # Logic for managing tricks comprising of a play from each player
 class Trick:
+    TOSS_PENALTY_POINTS = 10
+
     def __init__(self, num_players: int, order: Order) -> None:
         # Inputs
         self.__num_players = num_players
@@ -19,6 +21,9 @@ class Trick:
         # Public
         self.score = 0
         self.winner_pid = -1
+        self.last_played_cards: Cards = []
+        self.toss_failed = False
+        self.toss_penalty = 0
 
     @property
     def ended(self) -> bool:
@@ -28,7 +33,9 @@ class Trick:
     def winning_play(self) -> Format:
         return self._plays[self.winner_pid]
 
-    def __resolve_format(self, player: Player, cards: Cards) -> Format | None:
+    def __resolve_format(
+        self, player: Player, cards: Cards, other_players: list[Player] | None = None
+    ) -> tuple[Format, Cards, bool]:
         # Must contain at least one card
         if len(cards) == 0:
             raise PlayerError("Invalid play", "Must play at least 1 card.")
@@ -41,9 +48,14 @@ class Trick:
             if not format.suited:
                 raise PlayerError("Invalid play", "Leading play must be suited.")
 
-            # TODO: Enforce toss rules
+            # Enforce toss (甩牌) rules against opponents' hands
+            if format.is_toss and other_players:
+                failing = format.find_toss_failure([p._hand for p in other_players])
+                if failing is not None:
+                    forced_cards = list(failing.cards)
+                    return Format(self.__order, forced_cards), forced_cards, True
 
-            return format
+            return format, cards, False
 
         lead = self._plays[self.__lead_pid]
 
@@ -66,7 +78,7 @@ class Trick:
             # Need to check if format matches lead suit and suit is not Suit.UNKNOWN
             or (format.suit == lead.suit and format.suit != Suit.UNKNOWN)
         ):
-            return format
+            return format, cards, False
 
         # Enforce follow trick format
         played_suit = (
@@ -86,18 +98,25 @@ class Trick:
         # Inference successful
         format.reform(lead)
         lead.reset()
-        return format
+        return format, cards, False
 
     # Checks legality and update trick states
-    def play(self, player: Player, cards: Cards) -> None:
+    def play(
+        self, player: Player, cards: Cards, other_players: list[Player] | None = None
+    ) -> None:
         # Resolve format
-        format = self.__resolve_format(player, cards)
+        format, actual_cards, toss_failed = self.__resolve_format(
+            player, cards, other_players
+        )
+        self.last_played_cards = actual_cards
+        self.toss_failed = toss_failed
+        self.toss_penalty = Trick.TOSS_PENALTY_POINTS if toss_failed else 0
 
-        # Remove cards from player's hand
-        player.play(cards)
+        # Remove played cards from player's hand
+        player.play(actual_cards)
 
         # Update states
-        self.score += sum([c.points for c in cards])
+        self.score += sum([c.points for c in actual_cards])
         self._plays[player.pid] = format
 
         # Update lead player id, if needed
