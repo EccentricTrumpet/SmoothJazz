@@ -115,3 +115,19 @@ class SyncUpdate(Update):
 
     def json(self, _=False) -> dict:
         return self._payload
+
+
+class TimerUpdate(Update):
+    """Turn timer deadline update broadcast to the match."""
+
+    def __init__(self, active_pid: int, timeout: int, deadline: float | None) -> None:
+        self.active_pid = active_pid
+        self.timeout = timeout
+        self.deadline = deadline
+
+    def json(self, _=False) -> dict:
+        return {
+            "activePid": self.active_pid,
+            "timeout": self.timeout,
+            "deadline": self.deadline,
+        }

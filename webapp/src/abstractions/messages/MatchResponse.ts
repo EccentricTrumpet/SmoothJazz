@@ -20,6 +20,7 @@ class MatchSettings {
     minPoints: number;
     kittyMultiplier: string;
     fluidPartnerships: boolean;
+    turnTimeout: number;
 
     constructor(jsonObj?: any) {
         this.seats = jsonObj && "seats" in jsonObj ? Number(jsonObj["seats"]) : 4;
@@ -32,6 +33,7 @@ class MatchSettings {
         this.minPoints = jsonObj && "minPoints" in jsonObj ? Number(jsonObj["minPoints"]) : 0;
         this.kittyMultiplier = jsonObj && "kittyMultiplier" in jsonObj ? String(jsonObj["kittyMultiplier"]) : "exponential";
         this.fluidPartnerships = jsonObj && "fluidPartnerships" in jsonObj ? Boolean(jsonObj["fluidPartnerships"]) : this.seats % 2 === 1;
+        this.turnTimeout = jsonObj && "turnTimeout" in jsonObj ? Number(jsonObj["turnTimeout"]) : 0;
     }
 }
 

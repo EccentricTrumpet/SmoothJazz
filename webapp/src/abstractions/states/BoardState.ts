@@ -20,6 +20,8 @@ export class BoardState {
         public game = GamePhase.Draw,
         public match = MatchPhase.Created,
         public calledCards: CalledCard[] = [],
+        public turnDeadline: number | null = null,
+        public turnTimeout = 0,
     ) {}
 
     update = (next: {
@@ -36,6 +38,8 @@ export class BoardState {
         game?: GamePhase;
         match?: MatchPhase;
         calledCards?: CalledCard[];
+        turnDeadline?: number | null;
+        turnTimeout?: number;
     }) => new BoardState(
         next?.deck ?? this.deck,
         next?.kitty ?? this.kitty,
@@ -50,5 +54,7 @@ export class BoardState {
         next?.game ?? this.game,
         next?.match ?? this.match,
         next?.calledCards ?? this.calledCards,
+        next?.turnDeadline !== undefined ? next.turnDeadline : this.turnDeadline,
+        next?.turnTimeout ?? this.turnTimeout,
     );
 }

@@ -1,4 +1,5 @@
 import random
+import time
 from bisect import bisect_left, bisect_right
 
 from abstractions import (
@@ -20,9 +21,17 @@ from core import (
     Trump,
     game_config_for_players,
 )
+from core.format import Format
 from core.players import Players
 from core.trick import Trick
-from core.updates import CardsUpdate, EndUpdate, GamePhase, StartUpdate, TeamUpdate
+from core.updates import (
+    CardsUpdate,
+    EndUpdate,
+    GamePhase,
+    StartUpdate,
+    TeamUpdate,
+    TimerUpdate,
+)
 
 
 class Game:
@@ -54,6 +63,8 @@ class Game:
             bool(self._options.get("fluidPartnerships", False))
             or len(players) % 2 == 1
         )
+        self._turn_timeout: int = max(0, int(self._options.get("turnTimeout", 0)))
+        self.turn_deadline: float | None = None
 
         # Protected for testing
         self._kitty_pid = lead
@@ -96,6 +107,125 @@ class Game:
 
         if self._auto_deal and len(self._deck) > self._kitty_size:
             self._auto_deal_hands(room)
+        self._reset_timer(room)
+
+    def _reset_timer(self, room: Room | None = None) -> None:
+        if self._turn_timeout > 0 and self.phase in (
+            GamePhase.DRAW,
+            GamePhase.KITTY,
+            GamePhase.PLAY,
+        ):
+            self.turn_deadline = time.time() + self._turn_timeout
+        else:
+            self.turn_deadline = None
+        if room is not None and self._turn_timeout > 0:
+            room.public(
+                "timer",
+                TimerUpdate(self._active_pid, self._turn_timeout, self.turn_deadline),
+            )
+
+    def compute_legal_play(self, pid: int) -> Cards:
+        """Compute a guaranteed-legal play for the given player in PLAY phase."""
+        player = self.__players[pid]
+        hand = list(player._hand)
+        if not hand:
+            return []
+        order = self.__order
+        # Leading play: pick lowest-priority single card
+        if not self._tricks or self._tricks[-1].ended:
+            hand_sorted = sorted(hand, key=lambda c: -order.of(c))
+            return [hand_sorted[0]]
+
+        trick = self._tricks[-1]
+        lead = trick._plays[trick._Trick__lead_pid]
+        suit_cards = player.cards_in_suit(order, lead.suit, lead.trumps)
+
+        if len(suit_cards) <= lead.length:
+            chosen = list(suit_cards)
+            if len(chosen) < lead.length:
+                chosen_ids = {c.id for c in chosen}
+                remaining = sorted(
+                    [c for c in hand if c.id not in chosen_ids],
+                    key=lambda c: (c.points, -order.of(c)),
+                )
+                chosen.extend(remaining[: lead.length - len(chosen)])
+            return chosen
+
+        # Must follow suit AND match lead format units (tractors -> pairs -> singles)
+        hand_dict = {c.id: c for c in suit_cards}
+        chosen: Cards = []
+        stack = [unit for unit in reversed(lead.units)]
+        while stack:
+            unit = stack.pop()
+            hand_fmt = Format(order, list(hand_dict.values()))
+            matches = unit._matches(hand_fmt.units, order)
+            if matches:
+                # Pick lowest-ranking legal matching unit
+                pick_unit = matches[-1]
+                for card in pick_unit.cards:
+                    if card.id in hand_dict:
+                        chosen.append(hand_dict.pop(card.id))
+            else:
+                stack.extend(reversed(unit.decompose()))
+        if len(chosen) < lead.length:
+            rem = sorted(hand_dict.values(), key=lambda c: -order.of(c))
+            chosen.extend(rem[: lead.length - len(chosen)])
+        return chosen[: lead.length]
+
+    def pick_lowest_kitty(self, pid: int) -> Cards:
+        """Pick _kitty_size lowest-value non-trump, non-point cards to bury."""
+        hand = list(self.__players[pid]._hand)
+        order = self.__order
+
+        def card_value(c: Card) -> tuple[int, int, int]:
+            is_trump = 1 if order.is_trump(c) else 0
+            return (is_trump, c.points, -order.of(c))
+
+        hand.sort(key=card_value)
+        return hand[: self._kitty_size]
+
+    def apply_timeout(self, match_id: int, room: Room, now: float | None = None) -> bool:
+        """Auto-perform a legal action if the current turn timer has expired."""
+        if self._turn_timeout <= 0 or self.turn_deadline is None:
+            return False
+        current = time.time() if now is None else now
+        if current < self.turn_deadline:
+            return False
+        pid = self._active_pid
+        sid = self.__players[pid].sid
+        if self.phase == GamePhase.DRAW:
+            self.draw(PlayerEvent(sid, {"matchId": match_id, "playerId": pid}), room)
+            return True
+        if self.phase == GamePhase.KITTY:
+            cards = self.pick_lowest_kitty(pid)
+            self.kitty(
+                CardsEvent(
+                    sid,
+                    {
+                        "matchId": match_id,
+                        "playerId": pid,
+                        "cards": [c.json() for c in cards],
+                    },
+                ),
+                room,
+            )
+            return True
+        if self.phase == GamePhase.PLAY:
+            cards = self.compute_legal_play(pid)
+            if cards:
+                self.play(
+                    CardsEvent(
+                        sid,
+                        {
+                            "matchId": match_id,
+                            "playerId": pid,
+                            "cards": [c.json() for c in cards],
+                        },
+                    ),
+                    room,
+                )
+                return True
+        return False
 
     def _auto_deal_hands(self, room: Room) -> None:
         all_players = self.__players.all()
@@ -144,6 +274,7 @@ class Game:
         room.secret(
             "draw", CardsUpdate(event.pid, cards, self._active_pid, phase=self.phase)
         )
+        self._reset_timer(room)
 
     def bid(self, event: CardsEvent, room: Room) -> None:
         is_chao_di = (
@@ -309,6 +440,7 @@ class Game:
             "kitty",
             CardsUpdate(event.pid, event.cards, self._active_pid, phase=self.phase),
         )
+        self._reset_timer(room)
 
     # Update ending state and return final kitty play update
     def _end(self) -> CardsUpdate:
@@ -405,7 +537,9 @@ class Game:
         update = CardsUpdate(event.pid, played_cards, self._active_pid, trick.winner_pid)
 
         if not trick.ended:
-            return room.public("play", update)
+            room.public("play", update)
+            self._reset_timer(room)
+            return
 
         # Update play states if trick ended
         if trick.winner_pid in self.__players.attackers():
@@ -414,10 +548,13 @@ class Game:
         update.next_pid = self._active_pid = trick.winner_pid
 
         if player.has_cards():
-            return room.public("play", update)
+            room.public("play", update)
+            self._reset_timer(room)
+            return
 
         # Update game states on end
         room.public("end", EndUpdate(update, self._end(), self.__players))
+        self._reset_timer(room)
 
     def ready(self, pid: int) -> bool:
         self.__ensure_valid_event(GamePhase.END)
@@ -468,6 +605,8 @@ class Game:
             "deck": [c.json(True) for c in self._deck],
             "kitty": [c.json(kitty_secret) for c in self._kitty],
             "players": players_payload,
+            "turnTimeout": self._turn_timeout,
+            "turnDeadline": self.turn_deadline,
         }
 
     def to_dict(self) -> dict:
@@ -512,6 +651,8 @@ class Game:
             bool(game._options.get("fluidPartnerships", False))
             or len(players) % 2 == 1
         )
+        game._turn_timeout = max(0, int(game._options.get("turnTimeout", 0)))
+        game.turn_deadline = None
         game._kitty_pid = int(data["kittyPid"])
         game._active_pid = int(data["activePid"])
         game._score = int(data["score"])

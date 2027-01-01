@@ -32,6 +32,7 @@ class MatchSettings:
         self.fluid_partnerships = (
             True if self.seats % 2 == 1 else bool(json.get("fluidPartnerships", False))
         )
+        self.turn_timeout = max(0, int(json.get("turnTimeout", 0)))
 
     def json(self) -> dict:
         return {
@@ -45,6 +46,7 @@ class MatchSettings:
             "minPoints": self.min_points,
             "kittyMultiplier": self.kitty_multiplier,
             "fluidPartnerships": self.fluid_partnerships,
+            "turnTimeout": self.turn_timeout,
         }
 
 
@@ -155,6 +157,19 @@ class Match:
             raise PlayerError("Cannot resume", "Match is not currently paused.")
         self.__phase = MatchPhase.STARTED
         room.public("match", MatchUpdate(self.__phase))
+        if self.__games:
+            self.__games[-1]._reset_timer(room)
+
+    def tick_timer(self, room: Room, now: float | None = None) -> bool:
+        if self.__phase != MatchPhase.STARTED or not self.__games:
+            return False
+        game = self.__games[-1]
+        if game.apply_timeout(self.__id, room, now=now):
+            if (next_pid := game.next_pid) != -1 and self.players[next_pid].level == LEVELS[-1]:
+                self.__phase = MatchPhase.ENDED
+                room.public("match", MatchUpdate(self.__phase))
+            return True
+        return False
 
     def handle_disconnect(self, sid: str, room: Room) -> bool:
         affected = [p for p in self.players.all() if p.sid == sid]

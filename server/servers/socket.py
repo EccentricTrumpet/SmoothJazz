@@ -82,7 +82,29 @@ class MatchNamespace(Namespace):
         self.__update(self.__service.resume(PlayerEvent(request.sid, payload)))
 
 
+def _emit_room(socketio: SocketIO, namespace: str, room: Room | None) -> None:
+    for update in room or []:
+        kwargs: dict = {
+            "to": update.to,
+            "namespace": namespace,
+        }
+        if update.skip_sid is not None:
+            kwargs["skip_sid"] = update.skip_sid
+        socketio.emit(update.name, update.json(), **kwargs)
+
+
 def init_sockets(app: Flask, match_service: MatchService) -> SocketIO:
     socketio = SocketIO(app, cors_allowed_origins="*", logger=True)
     socketio.on_namespace(MatchNamespace("/match", match_service))
+
+    def _timer_loop() -> None:
+        while True:
+            socketio.sleep(1)
+            try:
+                for room in match_service.tick_timers():
+                    _emit_room(socketio, "/match", room)
+            except Exception as exc:
+                logging.error("Timer loop error: %s", exc)
+
+    socketio.start_background_task(_timer_loop)
     return socketio

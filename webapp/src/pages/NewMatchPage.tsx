@@ -180,6 +180,20 @@ export default function NewMatchPage() {
                   <option value="linear">Linear (2x / 4x / 6x / 8x)</option>
                 </select>
               </label>
+              <label htmlFor="turnTimeout">
+                Action timer per turn
+                <select
+                  id="turnTimeout"
+                  name="turnTimeout"
+                  value={cookieState.turnTimeout}
+                  onChange={(e) => setCookieState(values => ({ ...values, turnTimeout: Number(e.target.value) }))}
+                >
+                  <option value={0}>No limit</option>
+                  <option value={15}>15 seconds</option>
+                  <option value={30}>30 seconds</option>
+                  <option value={60}>60 seconds</option>
+                </select>
+              </label>
             </fieldset>
           </details>
           <button type="submit">

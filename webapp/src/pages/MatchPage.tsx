@@ -396,9 +396,18 @@ export default function MatchPage() {
           calledCards: obj.calledCards || [],
           game: Number(obj.gamePhase) as GamePhase,
           match: Number(obj.matchPhase) as MatchPhase,
+          turnDeadline: obj.turnDeadline ?? null,
+          turnTimeout: Number(obj.turnTimeout ?? 0),
         });
       });
       addLog("Synced board state");
+    });
+
+    socket.on("timer", (obj) => {
+      setBoard(prev => prev.update({
+        turnDeadline: obj.deadline ?? null,
+        turnTimeout: Number(obj.timeout ?? prev.turnTimeout),
+      }));
     });
 
     // Join match
@@ -406,6 +415,7 @@ export default function MatchPage() {
 
     return () => {
       // Teardown
+      socket.off("timer");
       socket.off("sync");
       socket.off("end");
       socket.off("play");
