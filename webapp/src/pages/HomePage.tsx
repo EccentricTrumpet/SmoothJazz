@@ -31,6 +31,7 @@ export default function HomePage() {
       <div className="sj-btn-grid">
         <Link role="button" to="/newMatch">{t(uiOptions.language, "newMatch")}</Link>
         <Link role="button" to="/joinMatch">{t(uiOptions.language, "joinMatch")}</Link>
+        <Link role="button" className="contrast" to="/tutorial">{t(uiOptions.language, "tutorial")}</Link>
         <a
           role="button"
           className="secondary"

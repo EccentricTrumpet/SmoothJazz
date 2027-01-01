@@ -678,6 +678,9 @@ export default function MatchPage() {
           <button type="button" className="sj-icon-btn" onClick={() => setShowOptionsModal(true)} aria-label="UI Options">
             ⚙
           </button>
+          <button type="button" className="sj-icon-btn" onClick={() => navigate("/tutorial")} aria-label="Tutorial">
+            ?
+          </button>
         </div>
       </header>
 
