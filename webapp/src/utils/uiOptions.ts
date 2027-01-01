@@ -12,6 +12,7 @@ export interface UIOptions {
   theme: ThemeMode;
   fanOut: boolean;
   dockZoom: boolean;
+  autoSuggestPlay: boolean;
 }
 
 const STORAGE_KEY = "smoothjazz_ui_options";
@@ -24,6 +25,7 @@ export const DEFAULT_UI_OPTIONS: UIOptions = {
   theme: "dark",
   fanOut: true,
   dockZoom: true,
+  autoSuggestPlay: false,
 };
 
 export function loadUIOptions(): UIOptions {
@@ -234,6 +236,8 @@ const STRINGS: Record<Language, Record<string, string>> = {
     suitHearts: "♥ Hearts",
     suitClubs: "♣ Clubs",
     suitDiamonds: "♦ Diamonds",
+    autoSuggestShort: "Suggest",
+    autoSuggestOn: "Auto-Suggest ON",
   },
   zh: {
     appSubtitle: "支持手机与电脑端畅玩升级（拖拉机），支持好友联机或 AaronAI 人机对战。",
@@ -376,6 +380,8 @@ const STRINGS: Record<Language, Record<string, string>> = {
     suitHearts: "♥ 红桃",
     suitClubs: "♣ 梅花",
     suitDiamonds: "♦ 方块",
+    autoSuggestShort: "推荐",
+    autoSuggestOn: "自动推荐已开",
   },
 };
 

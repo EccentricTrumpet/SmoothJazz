@@ -1,5 +1,5 @@
 import { AnimatePresence } from "framer-motion";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { Manager, Socket } from "socket.io-client";
 import { Card, IControl } from "../abstractions";
@@ -18,6 +18,7 @@ import {
   TrickRecord,
 } from "../utils/cardCounter";
 import { perfMonitor } from "../utils/perf";
+import { suggestKittyCards, suggestPlayCards } from "../utils/playSuggestion";
 import { getBasePath, socketConfig } from "../utils/basePath";
 import {
   getAnimationDuration,
@@ -552,7 +553,10 @@ export default function MatchPage() {
 
   const controlledPid = match.settings.debug && board.activePID >= 0 ? board.activePID : PID;
   const selfPlayer = players.find(p => p.pid === controlledPid) || players.find(p => p.pid === PID);
-  const pickedCards = selfPlayer?.hand.filter(c => c.next.picked) ?? [];
+  const pickedCards = useMemo(
+    () => selfPlayer?.hand.filter(c => c.next.picked) ?? [],
+    [selfPlayer]
+  );
   const isMyTurn = board.activePID === selfPlayer?.pid;
   const isMobile = viewport.width < 768;
 
@@ -602,6 +606,8 @@ export default function MatchPage() {
   }, [selfPlayer, board.match, board.defenders, board.calledCards, match.settings.fluidPartnerships]);
 
   const confirmedTeammates = players.filter(p => isConfirmedTeammate(p));
+  const kittyPlayer = players.find(p => p.pid === board.kittyPID);
+  const autoSuggestedTurnRef = useRef<string>("");
 
   const clearSelection = useCallback(() => {
     setPlayers(prev => prev.map(p => p.update({
@@ -732,6 +738,147 @@ export default function MatchPage() {
       board.game === GamePhase.Draw ||
       (board.game === GamePhase.Kitty && isMyTurn));
 
+  // Auto-suggest cards to play (or hide in kitty) when enabled in UI Options
+  const playersPlaySignature = players.map(p => `${p.pid}:${p.play.length}`).join(",");
+  useEffect(() => {
+    if (!uiOptions.autoSuggestPlay) {
+      autoSuggestedTurnRef.current = "";
+      return;
+    }
+    if (board.match !== MatchPhase.Started || !isMyTurn || !selfPlayer || selfPlayer.hand.length === 0) {
+      return;
+    }
+    if (board.game !== GamePhase.Play && board.game !== GamePhase.Kitty) {
+      return;
+    }
+    const turnKey = `${board.game}:${selfPlayer.pid}:${selfPlayer.hand.length}:${playersPlaySignature}:${board.winnerPID}`;
+    if (autoSuggestedTurnRef.current === turnKey) {
+      return;
+    }
+    autoSuggestedTurnRef.current = turnKey;
+
+    let suggestedIds: number[] = [];
+    if (board.game === GamePhase.Kitty) {
+      suggestedIds = suggestKittyCards(
+        selfPlayer.hand.map(c => c.card()),
+        board.trump,
+        kittySize
+      );
+    } else {
+      const activePlays = players.filter(p => p.play.length > 0);
+      const latestTrick = trickHistory.length > 0 ? trickHistory[trickHistory.length - 1] : null;
+      const isOngoingTrick =
+        latestTrick && activePlays.length > 0 && latestTrick.plays.length === activePlays.length;
+      const leadCards = isOngoingTrick
+        ? latestTrick.plays[0].cards
+        : activePlays.length > 0
+        ? activePlays[0].play.map(c => c.card())
+        : [];
+      const winnerPlayer = players.find(p => p.pid === board.winnerPID);
+      const winningCards = winnerPlayer ? winnerPlayer.play.map(c => c.card()) : leadCards;
+      const trickPoints = activePlays.reduce(
+        (sum, p) =>
+          sum +
+          p.play.reduce((s, c) => s + (c.suit !== Suit.Joker ? (c.rank === 5 ? 5 : c.rank === 10 || c.rank === 13 ? 10 : 0) : 0), 0),
+        0
+      );
+      const teammateWinning = Boolean(winnerPlayer && isConfirmedTeammate(winnerPlayer));
+      suggestedIds = suggestPlayCards({
+        hand: selfPlayer.hand.map(c => c.card()),
+        trump: board.trump,
+        leadCards,
+        winningCards,
+        trickPoints,
+        teammateWinning,
+      });
+    }
+
+    if (suggestedIds.length > 0) {
+      const pickSet = new Set(suggestedIds);
+      setPlayers(prev =>
+        prev.map(p =>
+          p.pid !== selfPlayer.pid
+            ? p
+            : p.update({
+                hand: p.hand.map(c => c.reset({ picked: pickSet.has(c.id) })),
+              })
+        )
+      );
+    }
+  }, [
+    uiOptions.autoSuggestPlay,
+    board.match,
+    board.game,
+    board.trump,
+    board.winnerPID,
+    isMyTurn,
+    selfPlayer,
+    players,
+    playersPlaySignature,
+    trickHistory,
+    kittySize,
+    isConfirmedTeammate,
+  ]);
+
+  // Keyboard shortcut: press Enter on laptop/desktop to submit selected cards
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "Enter" || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (
+        showKittyModal ||
+        showLogsModal ||
+        showOptionsModal ||
+        showCounterModal ||
+        showLastTrickModal ||
+        showHelpModal
+      ) {
+        return;
+      }
+      const activeEl = document.activeElement as HTMLElement | null;
+      const tag = activeEl?.tagName || "";
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      // Allow Enter from body or focused card buttons (prevent card button click from toggling selection!)
+      const isCardBtn = Boolean(activeEl?.classList?.contains("sj-card-btn"));
+      if (tag === "BUTTON" && !isCardBtn) return;
+
+      if (board.match !== MatchPhase.Started) return;
+
+      if (board.game === GamePhase.Play && isMyTurn && pickedCards.length > 0) {
+        e.preventDefault();
+        setPlayers(prev => prev.map(player => player.updateFocus()));
+        socket?.emit("play", new CardsEvent(matchId, controlledPid, pickedCards.map(c => c.card())));
+      } else if (board.game === GamePhase.Kitty && isMyTurn && pickedCards.length === kittySize) {
+        e.preventDefault();
+        socket?.emit("kitty", new CardsEvent(matchId, controlledPid, pickedCards.map(c => c.card())));
+      } else if (board.game === GamePhase.Draw && pickedCards.length > 0) {
+        e.preventDefault();
+        socket?.emit("bid", new CardsEvent(matchId, controlledPid, pickedCards.map(c => c.card())));
+      } else if (board.game === GamePhase.End) {
+        e.preventDefault();
+        setBoard(prev => prev.update({ game: GamePhase.Waiting }));
+        socket?.emit("next", new PlayerEvent(matchId, controlledPid));
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [
+    board.match,
+    board.game,
+    isMyTurn,
+    pickedCards,
+    kittySize,
+    socket,
+    matchId,
+    controlledPid,
+    showKittyModal,
+    showLogsModal,
+    showOptionsModal,
+    showCounterModal,
+    showLastTrickModal,
+    showHelpModal,
+  ]);
+
   if (!socket) {
     return (
       <div className="sj-table" style={{ alignItems: "center", justifyContent: "center" }}>
@@ -757,13 +904,20 @@ export default function MatchPage() {
       >
         <div className="sj-seat-row">
           <span className="sj-seat-pos">{posLabel}</span>
-          {isMate ? (
-            <span className="sj-teammate-pill" data-testid="teammate-badge">
-              🤝 {tr("teammate")}
-            </span>
-          ) : (
-            <span style={{ fontSize: "0.72rem", opacity: 0.85 }}>{tr("lv")}{rankLabel(p.level)}</span>
-          )}
+          <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+            {isKitty && board.match >= MatchPhase.Started && (
+              <span className="sj-kitty-pill" data-testid="kitty-holder-badge">
+                🐱 {tr("kitty")}
+              </span>
+            )}
+            {isMate ? (
+              <span className="sj-teammate-pill" data-testid="teammate-badge">
+                🤝 {tr("teammate")}
+              </span>
+            ) : (
+              !isKitty && <span style={{ fontSize: "0.72rem", opacity: 0.85 }}>{tr("lv")}{rankLabel(p.level)}</span>
+            )}
+          </div>
         </div>
         <div className="sj-seat-row">
           <span className="sj-seat-name">
@@ -772,19 +926,19 @@ export default function MatchPage() {
           {isMobile ? (
             <span style={{ fontSize: "0.68rem", opacity: 0.9, whiteSpace: "nowrap" }}>
               {board.match >= MatchPhase.Started
-                ? `${isKitty ? "🐱" : ""}${isDef ? `🛡️${tr("defenderShort")}` : `🗡️${tr("attackerShort")}`} `
+                ? `${isDef ? `🛡️${tr("defenderShort")}` : `🗡️${tr("attackerShort")}`} `
                 : ""}
               🃏{p.hand.length}
             </span>
           ) : (
-            isMate && <span style={{ fontSize: "0.72rem", opacity: 0.85 }}>{tr("lv")}{rankLabel(p.level)}</span>
+            (isMate || isKitty) && <span style={{ fontSize: "0.72rem", opacity: 0.85 }}>{tr("lv")}{rankLabel(p.level)}</span>
           )}
         </div>
         {!isMobile && (
           <div className="sj-seat-row" style={{ opacity: 0.88 }}>
             <span>
               {board.match >= MatchPhase.Started
-                ? `${isKitty ? "🐱" : ""}${isDef ? `🛡️${tr("defenderShort")}` : `🗡️${tr("attackerShort")}`}`
+                ? `${isDef ? `🛡️${tr("defenderShort")}` : `🗡️${tr("attackerShort")}`}`
                 : tr("ready")}
             </span>
             <span>🃏{p.hand.length}</span>
@@ -848,6 +1002,11 @@ export default function MatchPage() {
                   <span className="sj-score-fill" style={{ width: `${scorePct}%` }} />
                 </span>
               </span>
+              {kittyPlayer && !isMobile && (
+                <span className="sj-kitty-pill" data-testid="hud-kitty-holder">
+                  🐱 {tr("kitty")}: {kittyPlayer.name}
+                </span>
+              )}
               {board.deck.length > 0 && (
                 <span className="sj-pill">{tr("deck")}: {board.deck.length}</span>
               )}
@@ -900,6 +1059,18 @@ export default function MatchPage() {
           {board.match === MatchPhase.Paused && (
             <button type="button" className="sj-icon-btn" onClick={control.resume}>
               {tr("resume")}
+            </button>
+          )}
+          {board.match >= MatchPhase.Started && (
+            <button
+              type="button"
+              className={`sj-icon-btn ${uiOptions.autoSuggestPlay ? "active" : ""}`}
+              data-testid="auto-suggest-toggle"
+              aria-pressed={uiOptions.autoSuggestPlay}
+              onClick={() => setUiOptions({ ...uiOptions, autoSuggestPlay: !uiOptions.autoSuggestPlay })}
+              title={uiOptions.autoSuggestPlay ? tr("autoSuggestOn") : tr("autoSuggestShort")}
+            >
+              💡 {!isMobile ? tr("autoSuggestShort") : ""}
             </button>
           )}
           <button type="button" className="sj-icon-btn" onClick={() => setShowOptionsModal(true)} aria-label={tr("options")}>
@@ -1060,9 +1231,13 @@ export default function MatchPage() {
               {board.match >= MatchPhase.Started && (
                 <>
                   <span className="sj-pill">
-                    {board.kittyPID === selfPlayer.pid ? "🐱 " : ""}
                     {board.defenders.includes(selfPlayer.pid) ? `🛡️ ${tr("defender")}` : `🗡️ ${tr("attacker")}`}
                   </span>
+                  {board.kittyPID === selfPlayer.pid && (
+                    <span className="sj-kitty-pill" data-testid="kitty-holder-badge">
+                      🐱 {tr("kitty")}
+                    </span>
+                  )}
                   <span className="sj-pill">{tr("lv")}{rankLabel(selfPlayer.level)}</span>
                   {confirmedTeammates.length > 0 && !isMobile && (
                     <span className="sj-teammate-pill">
@@ -1144,7 +1319,7 @@ export default function MatchPage() {
                   disabled={!isMyTurn || pickedCards.length !== kittySize}
                   onClick={control.hide}
                 >
-                  {tr("hideKitty")} ({pickedCards.length}/{kittySize})
+                  {tr("hideKitty")} ({pickedCards.length}/{kittySize}){!isMobile && isMyTurn && pickedCards.length === kittySize ? " ↵" : ""}
                 </button>
               )}
 
@@ -1156,9 +1331,9 @@ export default function MatchPage() {
                     disabled={!isMyTurn || pickedCards.length === 0}
                     onClick={control.play}
                   >
-                    {tr("play")} ({pickedCards.length})
+                    {tr("play")} ({pickedCards.length}){!isMobile && isMyTurn && pickedCards.length > 0 ? " ↵" : ""}
                   </button>
-                  {match.settings.chaoDi && board.trash.length === 0 && (
+                  {match.settings.chaoDi && lastCompletedTrick.length === 0 && (
                     <button
                       type="button"
                       className="sj-action-btn accent"

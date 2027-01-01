@@ -21,6 +21,9 @@ class MatchNamespace(Namespace):
 
     def __update(self, room: Room | None) -> None:
         for update in room or []:
+            # Skip secret updates targeting AI players (empty sid) so SocketIO never broadcasts them to all rooms
+            if update.to is None or update.to == "":
+                continue
             kwargs = {
                 "to": update.to,
                 "include_self": update.echo,
@@ -102,6 +105,9 @@ class MatchNamespace(Namespace):
 
 def _emit_room(socketio: SocketIO, namespace: str, room: Room | None) -> None:
     for update in room or []:
+        # Skip secret updates targeting AI players (empty sid) so SocketIO never broadcasts them to all rooms
+        if update.to is None or update.to == "":
+            continue
         kwargs: dict = {
             "to": update.to,
             "namespace": namespace,

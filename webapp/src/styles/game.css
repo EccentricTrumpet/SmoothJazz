@@ -215,6 +215,32 @@ html, body, #root {
   background: rgba(16, 37, 26, 0.08) !important;
 }
 
+.sj-icon-btn.active {
+  background: rgba(245, 185, 66, 0.24) !important;
+  border-color: var(--sj-accent) !important;
+  color: var(--sj-accent) !important;
+}
+
+.sj-kitty-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 0.7rem;
+  font-weight: 800;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(245, 185, 66, 0.22);
+  border: 1px solid #f5b942;
+  color: #fde68a;
+  white-space: nowrap;
+}
+
+[data-theme="light"] .sj-kitty-pill {
+  background: rgba(217, 130, 0, 0.14);
+  border-color: #d98200;
+  color: #92400e;
+}
+
 /* Score Progress Mini-bar */
 .sj-score-pill {
   display: inline-flex;
@@ -270,7 +296,7 @@ html, body, #root {
   display: grid;
   grid-template-columns: minmax(100px, 195px) 1fr minmax(100px, 195px);
   grid-template-areas: "left center right";
-  align-items: center;
+  align-items: stretch;
   gap: 8px;
 }
 
@@ -279,6 +305,7 @@ html, body, #root {
   flex-direction: column;
   align-items: stretch;
   justify-content: center;
+  align-self: center;
   gap: 6px;
   z-index: 12;
 }
@@ -299,7 +326,10 @@ html, body, #root {
   flex-direction: column;
   align-items: center;
   justify-content: center;
+  width: 100%;
+  height: 100%;
   min-width: 0;
+  min-height: 0;
   gap: 6px;
 }
 
@@ -386,25 +416,27 @@ html, body, #root {
   white-space: nowrap;
 }
 
-/* Spatial Compass Trick Slots (True 2-row diamond: Left/Right flank Across/Self) */
+/* Spatial Compass Trick Slots (Positioned close to each player's seat!) */
 .sj-trick-compass {
   display: grid;
   grid-template-areas:
     "left across right"
     "left self   right";
   grid-template-columns: 1fr auto 1fr;
-  grid-template-rows: auto auto;
+  grid-template-rows: 1fr 1fr;
   align-items: center;
   justify-items: center;
-  gap: 6px 18px;
+  gap: 6px 14px;
   width: 100%;
-  max-width: 760px;
+  height: 100%;
+  max-width: 860px;
+  padding: 2px 14px;
 }
 
-.sj-trick-pos-across { grid-area: across; }
-.sj-trick-pos-left { grid-area: left; justify-self: end; align-self: center; }
-.sj-trick-pos-right { grid-area: right; justify-self: start; align-self: center; }
-.sj-trick-pos-self { grid-area: self; }
+.sj-trick-pos-across { grid-area: across; justify-self: center; align-self: start; }
+.sj-trick-pos-left { grid-area: left; justify-self: start; align-self: center; }
+.sj-trick-pos-right { grid-area: right; justify-self: end; align-self: center; }
+.sj-trick-pos-self { grid-area: self; justify-self: center; align-self: end; }
 .sj-trick-pos-center { grid-area: across; }
 
 .sj-trick-slot.teammate {
@@ -710,8 +742,9 @@ html, body, #root {
     gap: 4px 8px;
   }
   .sj-center-felt {
-    align-self: center;
+    align-self: stretch;
     width: 100%;
+    height: 100%;
   }
   .sj-seat-badge {
     min-width: 108px;
@@ -719,12 +752,13 @@ html, body, #root {
     padding: 4px 7px;
     font-size: 0.72rem;
   }
-  .sj-seat-pos, .sj-teammate-pill {
-    font-size: 0.64rem;
+  .sj-seat-pos, .sj-teammate-pill, .sj-kitty-pill {
+    font-size: 0.62rem;
     padding: 1px 5px;
   }
   .sj-trick-compass {
     gap: 4px 6px;
+    padding: 2px 4px;
   }
   .sj-trick-slot {
     padding: 3px 5px;

@@ -119,6 +119,17 @@ export const UIOptionsModal: FC<UIOptionsModalProps> = ({
           {isZh ? "悬停放大效果 (Dock Magnification)" : "Dock-style hover magnification"}
         </label>
 
+        <label htmlFor="ui-auto-suggest">
+          <input
+            type="checkbox"
+            role="switch"
+            id="ui-auto-suggest"
+            checked={options.autoSuggestPlay}
+            onChange={(e) => update("autoSuggestPlay", e.target.checked)}
+          />
+          {isZh ? "自动推荐出牌 (Auto-Suggest Play)" : "Auto-suggest cards to play"}
+        </label>
+
         <button type="button" className="sj-action-btn" style={{ width: "100%", marginTop: 8 }} onClick={onClose}>
           {isZh ? "完成" : "Done"}
         </button>
