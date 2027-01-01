@@ -9,4 +9,5 @@ export * from './CardsZone';
 export * from './KittyZone';
 export * from './LogsZone';
 export * from './PlayerZone';
+export * from './ResponsiveHand';
 export * from './TrumpZone';
