@@ -1,3 +1,5 @@
+import { CardCountingOptions, DEFAULT_CARD_COUNTING } from "../../utils/cardCounter";
+
 export class CookieState {
     name: string;
     seats: number;
@@ -12,6 +14,7 @@ export class CookieState {
     fluidPartnerships: boolean;
     turnTimeout: number;
     aiCount: number;
+    cardCounting: CardCountingOptions;
 
     constructor(jsonObj?: {
         name?: string,
@@ -27,6 +30,7 @@ export class CookieState {
         fluidPartnerships?: boolean,
         turnTimeout?: number,
         aiCount?: number,
+        cardCounting?: Partial<CardCountingOptions>,
     }) {
         this.name = jsonObj?.name || "";
         this.seats = jsonObj?.seats ?? 4;
@@ -41,5 +45,6 @@ export class CookieState {
         this.fluidPartnerships = jsonObj?.fluidPartnerships ?? false;
         this.turnTimeout = jsonObj?.turnTimeout ?? 0;
         this.aiCount = jsonObj?.aiCount ?? 0;
+        this.cardCounting = { ...DEFAULT_CARD_COUNTING, ...(jsonObj?.cardCounting || {}) };
     }
 }

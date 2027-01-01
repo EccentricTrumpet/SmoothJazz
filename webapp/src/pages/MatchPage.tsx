@@ -9,8 +9,14 @@ import { BoardState, CardState, ErrorState, PlayerState, TrumpState } from "../a
 import {
   CardsUpdate, EndUpdate, ErrorUpdate, MatchUpdate, PlayerUpdate, StartUpdate, TeamUpdate
 } from "../abstractions/updates";
-import { Error, ResponsiveHand, UIOptionsModal } from "../components";
+import { CardCounterModal, Error, ResponsiveHand, UIOptionsModal } from "../components";
 import { STATUS_CODES } from "../Constants";
+import {
+  computeCardCounter,
+  effectiveSuitOf,
+  hasAnyCardCounting,
+  TrickRecord,
+} from "../utils/cardCounter";
 import { perfMonitor } from "../utils/perf";
 import { getBasePath, socketConfig } from "../utils/basePath";
 import {
@@ -76,6 +82,8 @@ export default function MatchPage() {
   const [showKittyModal, setShowKittyModal] = useState(false);
   const [showLogsModal, setShowLogsModal] = useState(false);
   const [showOptionsModal, setShowOptionsModal] = useState(false);
+  const [showCounterModal, setShowCounterModal] = useState(false);
+  const [trickHistory, setTrickHistory] = useState<TrickRecord[]>([]);
   const [dragPlayActive, setDragPlayActive] = useState(false);
   const [uiOptions, setUiOptions] = useState<UIOptions>(() => loadUIOptions());
   const [copiedInvite, setCopiedInvite] = useState(false);
@@ -137,9 +145,48 @@ export default function MatchPage() {
 
     const addLog = (log: string) => setLogs(p => [...p, log].slice(Math.max(p.length - 40, 0)));
 
+    let currentTrick: TrickRecord | null = null;
+    let latestTrump = new TrumpState();
+
+    const recordTrickPlay = (pid: number, cards: Card[], trickCompleted: boolean) => {
+      if (!currentTrick) {
+        const seen = new Set<string>();
+        let hasPair = false;
+        for (const c of cards) {
+          const k = `${c.suit}:${c.rank}`;
+          if (seen.has(k)) hasPair = true;
+          seen.add(k);
+        }
+        currentTrick = {
+          leadPid: pid,
+          leadSuit: effectiveSuitOf(cards[0], latestTrump),
+          leadHasPair: hasPair,
+          plays: [{ pid, cards: [...cards] }],
+        };
+      } else {
+        currentTrick = {
+          ...currentTrick,
+          plays: [...currentTrick.plays, { pid, cards: [...cards] }],
+        };
+      }
+      const snapshot = currentTrick;
+      setTrickHistory(prev => {
+        const withoutLast = prev.length > 0 && prev[prev.length - 1].leadPid === snapshot.leadPid && prev[prev.length - 1].plays.length < snapshot.plays.length
+          ? prev.slice(0, -1)
+          : prev;
+        return [...withoutLast, snapshot];
+      });
+      if (trickCompleted) {
+        currentTrick = null;
+      }
+    };
+
     const playCards = (update: CardsUpdate, message = "played") => {
       const dict = toCardDict(update.cards);
       const trickCompleted = update.score !== undefined;
+      if (message === "played" && update.cards.length > 0) {
+        recordTrickPlay(update.pid, update.cards, trickCompleted);
+      }
 
       setPlayers(prev => {
         let winnerName = "";
@@ -253,15 +300,18 @@ export default function MatchPage() {
       addLog(`Level ${rankLabel(update.rank)} game started`);
 
       setPlayers(prev => prev.map(player => player.update({ hand: [], play: [] })));
-      setBoard(prev => prev.update({
+      setTrickHistory([]);
+        setBoard(prev => {
+        latestTrump = new TrumpState(update.cards, update.rank, Suit.Joker);
+        return prev.update({
         deck: Array.from({ length: update.cards }, (_, i) => new CardState(prev.options, -1 - i)),
         kitty: [],
         trash: [],
         score: 0,
-        trump: new TrumpState(update.cards, update.rank, Suit.Joker),
+        trump: latestTrump,
         activePID: update.activePID,
         game: GamePhase.Draw,
-      }));
+      }); });
     });
 
     socket.on("match", (obj) => {
@@ -294,10 +344,13 @@ export default function MatchPage() {
       const update = new CardsUpdate(obj);
       playCards(update, "bid");
       withdrawPlaying(update.pid);
-      setBoard(prev => prev.update({
-        trump: prev.trump.update(update.cards[0].suit),
-        activePID: update.nextPID ?? prev.activePID,
-      }));
+      setBoard(prev => {
+        latestTrump = prev.trump.update(update.cards[0].suit);
+        return prev.update({
+          trump: latestTrump,
+          activePID: update.nextPID ?? prev.activePID,
+        });
+      });
     });
 
     socket.on("kitty", (obj) => {
@@ -539,6 +592,20 @@ export default function MatchPage() {
     }
   };
 
+  const cardCountingEnabled = hasAnyCardCounting(match.settings.cardCounting);
+  const counterSummary = useMemo(() => {
+    if (!cardCountingEnabled || !selfPlayer) return null;
+    const decks = Math.max(2, Math.floor((match.settings.seats + 1) / 2));
+    return computeCardCounter(
+      trickHistory,
+      board.trump,
+      decks,
+      players.map(p => p.pid),
+      selfPlayer.pid,
+      selfPlayer.hand.map(c => c.card())
+    );
+  }, [cardCountingEnabled, trickHistory, board.trump, match.settings.seats, players, selfPlayer]);
+
   const canDragPlay =
     board.match === MatchPhase.Started &&
     ((board.game === GamePhase.Play && isMyTurn) ||
@@ -591,6 +658,11 @@ export default function MatchPage() {
           {match.settings.logs && (
             <button type="button" className="sj-icon-btn" onClick={() => setShowLogsModal(true)}>
               Logs
+            </button>
+          )}
+          {cardCountingEnabled && board.match >= MatchPhase.Started && (
+            <button type="button" className="sj-icon-btn" onClick={() => setShowCounterModal(true)}>
+              🧮 Counter
             </button>
           )}
           {board.match === MatchPhase.Started && (
@@ -952,6 +1024,16 @@ export default function MatchPage() {
           options={uiOptions}
           onChange={handleUiOptionsChange}
           onClose={() => setShowOptionsModal(false)}
+        />
+      )}
+
+      {showCounterModal && counterSummary && selfPlayer && (
+        <CardCounterModal
+          options={match.settings.cardCounting}
+          summary={counterSummary}
+          players={players}
+          viewerPid={selfPlayer.pid}
+          onClose={() => setShowCounterModal(false)}
         />
       )}
 

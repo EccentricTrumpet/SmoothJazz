@@ -1,3 +1,4 @@
+import { CardCountingOptions, DEFAULT_CARD_COUNTING } from "../../utils/cardCounter";
 import { Seat } from "../enums";
 import { PlayerState } from "../states";
 
@@ -22,6 +23,7 @@ class MatchSettings {
     fluidPartnerships: boolean;
     turnTimeout: number;
     aiCount: number;
+    cardCounting: CardCountingOptions;
 
     constructor(jsonObj?: any) {
         this.seats = jsonObj && "seats" in jsonObj ? Number(jsonObj["seats"]) : 4;
@@ -36,6 +38,7 @@ class MatchSettings {
         this.fluidPartnerships = jsonObj && "fluidPartnerships" in jsonObj ? Boolean(jsonObj["fluidPartnerships"]) : this.seats % 2 === 1;
         this.turnTimeout = jsonObj && "turnTimeout" in jsonObj ? Number(jsonObj["turnTimeout"]) : 0;
         this.aiCount = jsonObj && "aiCount" in jsonObj ? Number(jsonObj["aiCount"]) : 0;
+        this.cardCounting = { ...DEFAULT_CARD_COUNTING, ...(jsonObj?.cardCounting || {}) };
     }
 }
 
