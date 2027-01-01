@@ -76,6 +76,7 @@ export default function MatchPage() {
   const [showKittyModal, setShowKittyModal] = useState(false);
   const [showLogsModal, setShowLogsModal] = useState(false);
   const [showOptionsModal, setShowOptionsModal] = useState(false);
+  const [dragPlayActive, setDragPlayActive] = useState(false);
   const [uiOptions, setUiOptions] = useState<UIOptions>(() => loadUIOptions());
   const [copiedInvite, setCopiedInvite] = useState(false);
   const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
@@ -517,6 +518,33 @@ export default function MatchPage() {
   const trickCardW = isMobile ? 74 : 92;
   const trickCardH = Math.round(trickCardW * 1.4);
 
+  const handleDropPlay = (draggedCard: CardState) => {
+    if (!selfPlayer) return;
+    const currentPicked = selfPlayer.hand.filter(c => c.next.picked).map(c => c.card());
+    const includesDragged = currentPicked.some(c => c.id === draggedCard.id);
+    const cardsToSend = includesDragged ? currentPicked : [...currentPicked, draggedCard.card()];
+
+    if (board.match === MatchPhase.Started && board.game === GamePhase.Play && isMyTurn) {
+      setPlayers(prev => prev.map(player => player.updateFocus()));
+      socket?.emit("play", new CardsEvent(matchId, controlledPid, cardsToSend));
+    } else if (board.match === MatchPhase.Started && board.game === GamePhase.Draw) {
+      socket?.emit("bid", new CardsEvent(matchId, controlledPid, cardsToSend));
+    } else if (
+      board.match === MatchPhase.Started &&
+      board.game === GamePhase.Kitty &&
+      isMyTurn &&
+      cardsToSend.length === kittySize
+    ) {
+      socket?.emit("kitty", new CardsEvent(matchId, controlledPid, cardsToSend));
+    }
+  };
+
+  const canDragPlay =
+    board.match === MatchPhase.Started &&
+    ((board.game === GamePhase.Play && isMyTurn) ||
+      board.game === GamePhase.Draw ||
+      (board.game === GamePhase.Kitty && isMyTurn));
+
   if (!socket) {
     return (
       <div className="sj-table" style={{ alignItems: "center", justifyContent: "center" }}>
@@ -616,6 +644,32 @@ export default function MatchPage() {
 
       {/* Center Table Arena */}
       <main className="sj-arena">
+        {dragPlayActive && canDragPlay && (
+          <div
+            data-testid="drop-play-zone"
+            style={{
+              position: "absolute",
+              inset: 12,
+              borderRadius: 16,
+              border: "3px dashed var(--sj-accent)",
+              background: "rgba(245, 185, 66, 0.14)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              pointerEvents: "none",
+              zIndex: 25,
+              fontSize: "1.1rem",
+              fontWeight: 800,
+              color: "var(--sj-accent)",
+            }}
+          >
+            {board.game === GamePhase.Draw
+              ? "⬆ Release to Bid Trump"
+              : board.game === GamePhase.Kitty
+              ? "⬆ Release to Hide Kitty"
+              : "⬆ Release to Play Card(s)"}
+          </div>
+        )}
         {board.match === MatchPhase.Created ? (
           <div className="sj-lobby-card">
             <h2 style={{ marginTop: 0 }}>Match #{matchId} Lobby</h2>
@@ -751,8 +805,13 @@ export default function MatchPage() {
               trump={board.trump}
               viewportWidth={viewportWidth}
               onPick={(card) => control.pick(card)}
+              onDropPlay={handleDropPlay}
+              onDragActiveChange={setDragPlayActive}
+              canDragPlay={canDragPlay}
               animationDuration={animDuration}
               highContrast={highContrast}
+              fanOut={uiOptions.fanOut}
+              dockZoom={uiOptions.dockZoom}
             />
           )}
 
