@@ -13,6 +13,7 @@ export interface UIOptions {
   fanOut: boolean;
   dockZoom: boolean;
   autoSuggestPlay: boolean;
+  soundEnabled: boolean;
 }
 
 const STORAGE_KEY = "smoothjazz_ui_options";
@@ -26,6 +27,7 @@ export const DEFAULT_UI_OPTIONS: UIOptions = {
   fanOut: true,
   dockZoom: true,
   autoSuggestPlay: false,
+  soundEnabled: true,
 };
 
 export function loadUIOptions(): UIOptions {
@@ -258,6 +260,17 @@ const STRINGS: Record<Language, Record<string, string>> = {
     hint_ruffPair: "Ruff with trump pair",
     hint_buryKitty: "Bury low 0-point off-suit cards",
     hint_bidTrump: "Declare trump with level card(s)",
+    waitingClaimKitty: "Waiting for",
+    toClaimKitty: "to claim Kitty",
+    roundSummaryTitle: "Round Summary",
+    defendersHeld: "Defenders Held!",
+    attackersWon: "Attackers Took Over!",
+    baseScore: "Trick Points",
+    kittyBonus: "Kitty Capture Bonus",
+    finalScore: "Final Score",
+    revealedKitty: "Revealed Kitty",
+    levelUpdates: "Level Updates",
+    soundEffects: "Sound Effects",
   },
   zh: {
     appSubtitle: "支持手机与电脑端畅玩升级（拖拉机），支持好友联机或 AaronAI 人机对战。",
@@ -422,6 +435,17 @@ const STRINGS: Record<Language, Record<string, string>> = {
     hint_ruffPair: "主牌对子毙对子",
     hint_buryKitty: "埋低分/无分副牌保主",
     hint_bidTrump: "用级牌亮主",
+    waitingClaimKitty: "等待",
+    toClaimKitty: "拿底牌",
+    roundSummaryTitle: "本局结算",
+    defendersHeld: "庄家守庄成功！",
+    attackersWon: "闲家上台成功！",
+    baseScore: "牌面得分",
+    kittyBonus: "抠底加分",
+    finalScore: "本局总分",
+    revealedKitty: "底牌揭晓",
+    levelUpdates: "升级变动",
+    soundEffects: "游戏音效",
   },
 };
 
