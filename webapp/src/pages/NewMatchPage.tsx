@@ -101,6 +101,22 @@ export default function NewMatchPage() {
               </option>
             ))}
           </select>
+          <label htmlFor="aiDifficulty">{tr("aiDifficultyLabel")}</label>
+          <select
+            id="aiDifficulty"
+            name="aiDifficulty"
+            value={cookieState.aiDifficulty}
+            onChange={(e) =>
+              setCookieState(values => ({
+                ...values,
+                aiDifficulty: e.target.value as "easy" | "medium" | "hard",
+              }))
+            }
+          >
+            <option value="easy">{tr("aiEasy")}</option>
+            <option value="medium">{tr("aiMedium")}</option>
+            <option value="hard">{tr("aiHard")}</option>
+          </select>
           <details>
             <summary>{tr("settingsSummary")}</summary>
             <fieldset>

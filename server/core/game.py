@@ -21,7 +21,7 @@ from core import (
     Trump,
     game_config_for_players,
 )
-from core.ai import AaronAI, AIBase
+from core.ai import AIBase, AIContext, create_ai
 from core.format import Format
 from core.players import Players
 from core.trick import Trick
@@ -65,6 +65,7 @@ class Game:
             or len(players) % 2 == 1
         )
         self._turn_timeout: int = max(0, int(self._options.get("turnTimeout", 0)))
+        self._ai_difficulty: str = str(self._options.get("aiDifficulty", "medium"))
         self.turn_deadline: float | None = None
         self._bid_grace_until: float = 0.0
 
@@ -233,7 +234,7 @@ class Game:
 
     def step_ai(self, match_id: int, room: Room, bot: AIBase | None = None) -> bool:
         """Execute a single AI action if an AI player should act right now."""
-        ai = bot if bot is not None else AaronAI()
+        ai = bot if bot is not None else create_ai(self._ai_difficulty)
 
         # During DRAW phase, let AI players bid trump once if they hold a good bid
         if self.phase == GamePhase.DRAW and self.__trump == Trump.NONE:
@@ -304,7 +305,14 @@ class Game:
                 else None
             )
             fallback = self.compute_legal_play(pid)
-            chosen = ai.choose_play(active, self.__order, current_trick, fallback)
+            ctx = AIContext(
+                defenders=set(self.__players.defenders()),
+                tricks=list(self._tricks[:-1] if current_trick else self._tricks),
+                player_count=len(self.__players),
+            )
+            chosen = ai.choose_play(
+                active, self.__order, current_trick, fallback, context=ctx
+            )
             try:
                 self.play(
                     CardsEvent(
@@ -762,6 +770,7 @@ class Game:
             or len(players) % 2 == 1
         )
         game._turn_timeout = max(0, int(game._options.get("turnTimeout", 0)))
+        game._ai_difficulty = str(game._options.get("aiDifficulty", "medium"))
         game.turn_deadline = None
         game._kitty_pid = int(data["kittyPid"])
         game._active_pid = int(data["activePid"])

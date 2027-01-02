@@ -23,6 +23,7 @@ class MatchSettings {
     fluidPartnerships: boolean;
     turnTimeout: number;
     aiCount: number;
+    aiDifficulty: "easy" | "medium" | "hard";
     cardCounting: CardCountingOptions;
 
     constructor(jsonObj?: any) {
@@ -38,6 +39,8 @@ class MatchSettings {
         this.fluidPartnerships = jsonObj && "fluidPartnerships" in jsonObj ? Boolean(jsonObj["fluidPartnerships"]) : this.seats % 2 === 1;
         this.turnTimeout = jsonObj && "turnTimeout" in jsonObj ? Number(jsonObj["turnTimeout"]) : 0;
         this.aiCount = jsonObj && "aiCount" in jsonObj ? Number(jsonObj["aiCount"]) : 0;
+        const rawDiff = jsonObj && "aiDifficulty" in jsonObj ? String(jsonObj["aiDifficulty"]) : "medium";
+        this.aiDifficulty = rawDiff === "easy" || rawDiff === "hard" ? rawDiff : "medium";
         this.cardCounting = { ...DEFAULT_CARD_COUNTING, ...(jsonObj?.cardCounting || {}) };
     }
 }
