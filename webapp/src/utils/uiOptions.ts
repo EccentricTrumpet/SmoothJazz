@@ -3,12 +3,14 @@ export type AnimationSpeed = "slow" | "normal" | "fast" | "instant";
 export type CardBackStyle = "red" | "blue" | "emerald" | "gold";
 export type DeckStyle = "classic" | "high-contrast";
 export type ThemeMode = "dark" | "light";
+export type CardSizeMode = "normal" | "large" | "xlarge";
 
 export interface UIOptions {
   language: Language;
   animationSpeed: AnimationSpeed;
   cardBack: CardBackStyle;
   deckStyle: DeckStyle;
+  cardSize: CardSizeMode;
   theme: ThemeMode;
   fanOut: boolean;
   dockZoom: boolean;
@@ -24,6 +26,7 @@ export const DEFAULT_UI_OPTIONS: UIOptions = {
   animationSpeed: "normal",
   cardBack: "red",
   deckStyle: "high-contrast",
+  cardSize: "large",
   theme: "dark",
   fanOut: true,
   dockZoom: true,

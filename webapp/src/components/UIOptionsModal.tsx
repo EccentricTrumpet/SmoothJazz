@@ -2,6 +2,7 @@ import { FC } from "react";
 import {
   AnimationSpeed,
   CardBackStyle,
+  CardSizeMode,
   DeckStyle,
   Language,
   ThemeMode,
@@ -94,6 +95,19 @@ export const UIOptionsModal: FC<UIOptionsModalProps> = ({
           >
             <option value="high-contrast">{isZh ? "四色大字牌 (推荐 · 4-Color)" : "4-Color Jumbo (Recommended)"}</option>
             <option value="classic">{isZh ? "经典红黑牌 (Classic 2-Color)" : "Classic 2-Color Jumbo"}</option>
+          </select>
+        </label>
+
+        <label htmlFor="ui-card-size">
+          {isZh ? "桌面牌面尺寸 (Card Size)" : "Card Size (Desktop)"}
+          <select
+            id="ui-card-size"
+            value={options.cardSize}
+            onChange={(e) => update("cardSize", e.target.value as CardSizeMode)}
+          >
+            <option value="normal">{isZh ? "标准 (Normal)" : "Normal"}</option>
+            <option value="large">{isZh ? "大号清晰 (推荐 · Large)" : "Large (Recommended)"}</option>
+            <option value="xlarge">{isZh ? "超大号 (Extra Large)" : "Extra Large"}</option>
           </select>
         </label>
 
