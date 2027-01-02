@@ -722,6 +722,10 @@ html, body, #root {
   box-shadow: 0 0 0 3px #38bdf8, 0 8px 18px rgba(0, 0, 0, 0.55);
 }
 
+.sj-card-kb-focus .sj-card-img {
+  box-shadow: 0 0 0 3px #a78bfa, 0 8px 18px rgba(0, 0, 0, 0.55);
+}
+
 /* Action Bar */
 .sj-actions {
   display: flex;

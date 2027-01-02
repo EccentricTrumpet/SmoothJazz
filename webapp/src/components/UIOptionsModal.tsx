@@ -143,6 +143,17 @@ export const UIOptionsModal: FC<UIOptionsModalProps> = ({
           {isZh ? "游戏音效 (Sound Effects)" : "Sound effects"}
         </label>
 
+        <label htmlFor="ui-double-tap">
+          <input
+            type="checkbox"
+            role="switch"
+            id="ui-double-tap"
+            checked={options.quickDoubleTap}
+            onChange={(e) => update("quickDoubleTap", e.target.checked)}
+          />
+          {isZh ? "双击手牌快速出牌 (Double-Tap Quick-Play)" : "Double-click / double-tap card to Quick-Play"}
+        </label>
+
         <button type="button" className="sj-action-btn" style={{ width: "100%", marginTop: 8 }} onClick={onClose}>
           {isZh ? "完成" : "Done"}
         </button>
