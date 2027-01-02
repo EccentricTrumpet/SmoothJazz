@@ -18,7 +18,12 @@ import {
   TrickRecord,
 } from "../utils/cardCounter";
 import { perfMonitor } from "../utils/perf";
-import { suggestKittyCards, suggestPlayCards } from "../utils/playSuggestion";
+import {
+  HintReasonKey,
+  suggestBidWithReason,
+  suggestKittyWithReason,
+  suggestPlayWithReason,
+} from "../utils/playSuggestion";
 import { getBasePath, socketConfig } from "../utils/basePath";
 import {
   getAnimationDuration,
@@ -112,6 +117,7 @@ export default function MatchPage() {
   const [dragPlayActive, setDragPlayActive] = useState(false);
   const [copiedInvite, setCopiedInvite] = useState(false);
   const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
+  const [hintReason, setHintReason] = useState<HintReasonKey | null>(null);
 
   // Countdown tick for turn action timer
   useEffect(() => {
@@ -610,6 +616,7 @@ export default function MatchPage() {
   const autoSuggestedTurnRef = useRef<string>("");
 
   const clearSelection = useCallback(() => {
+    setHintReason(null);
     setPlayers(prev => prev.map(p => p.update({
       hand: p.hand.map(c => c.reset({ picked: false }))
     })));
@@ -633,6 +640,7 @@ export default function MatchPage() {
     };
     pick = (picked: CardState) => {
       if (error.show) setError(new ErrorState());
+      setHintReason(null);
       setPlayers(prev => prev.map(player => player.update({
         hand: player.hand.map(card => card.reset({
           picked: (card.id === picked.id && (match.settings.debug || player.pid === PID)) !== card.next.picked
@@ -738,33 +746,19 @@ export default function MatchPage() {
       board.game === GamePhase.Draw ||
       (board.game === GamePhase.Kitty && isMyTurn));
 
-  // Auto-suggest cards to play (or hide in kitty) when enabled in UI Options
-  const playersPlaySignature = players.map(p => `${p.pid}:${p.play.length}`).join(",");
-  useEffect(() => {
-    if (!uiOptions.autoSuggestPlay) {
-      autoSuggestedTurnRef.current = "";
-      return;
+  // Compute and apply a Shengji-legal hint (used by both Auto-Hint and manual Hint button)
+  const applyHint = useCallback((): boolean => {
+    if (board.match !== MatchPhase.Started || !selfPlayer || selfPlayer.hand.length === 0) {
+      return false;
     }
-    if (board.match !== MatchPhase.Started || !isMyTurn || !selfPlayer || selfPlayer.hand.length === 0) {
-      return;
-    }
-    if (board.game !== GamePhase.Play && board.game !== GamePhase.Kitty) {
-      return;
-    }
-    const turnKey = `${board.game}:${selfPlayer.pid}:${selfPlayer.hand.length}:${playersPlaySignature}:${board.winnerPID}`;
-    if (autoSuggestedTurnRef.current === turnKey) {
-      return;
-    }
-    autoSuggestedTurnRef.current = turnKey;
+    const handCards = selfPlayer.hand.map(c => c.card());
+    let result: { cardIds: number[]; reasonKey: HintReasonKey } | null = null;
 
-    let suggestedIds: number[] = [];
-    if (board.game === GamePhase.Kitty) {
-      suggestedIds = suggestKittyCards(
-        selfPlayer.hand.map(c => c.card()),
-        board.trump,
-        kittySize
-      );
-    } else {
+    if (board.game === GamePhase.Draw) {
+      result = suggestBidWithReason(handCards, board.trump);
+    } else if (board.game === GamePhase.Kitty && isMyTurn) {
+      result = suggestKittyWithReason(handCards, board.trump, kittySize);
+    } else if (board.game === GamePhase.Play && isMyTurn) {
       const activePlays = players.filter(p => p.play.length > 0);
       const latestTrick = trickHistory.length > 0 ? trickHistory[trickHistory.length - 1] : null;
       const isOngoingTrick =
@@ -783,8 +777,8 @@ export default function MatchPage() {
         0
       );
       const teammateWinning = Boolean(winnerPlayer && isConfirmedTeammate(winnerPlayer));
-      suggestedIds = suggestPlayCards({
-        hand: selfPlayer.hand.map(c => c.card()),
+      result = suggestPlayWithReason({
+        hand: handCards,
         trump: board.trump,
         leadCards,
         winningCards,
@@ -793,8 +787,9 @@ export default function MatchPage() {
       });
     }
 
-    if (suggestedIds.length > 0) {
-      const pickSet = new Set(suggestedIds);
+    if (result && result.cardIds.length > 0) {
+      const pickSet = new Set(result.cardIds);
+      setHintReason(result.reasonKey);
       setPlayers(prev =>
         prev.map(p =>
           p.pid !== selfPlayer.pid
@@ -804,9 +799,10 @@ export default function MatchPage() {
               })
         )
       );
+      return true;
     }
+    return false;
   }, [
-    uiOptions.autoSuggestPlay,
     board.match,
     board.game,
     board.trump,
@@ -814,10 +810,46 @@ export default function MatchPage() {
     isMyTurn,
     selfPlayer,
     players,
-    playersPlaySignature,
     trickHistory,
     kittySize,
     isConfirmedTeammate,
+  ]);
+
+  // Auto-Hint: automatically pre-select suggested cards when enabled in UI Options
+  const playersPlaySignature = players.map(p => `${p.pid}:${p.play.length}`).join(",");
+  useEffect(() => {
+    if (!uiOptions.autoSuggestPlay) {
+      autoSuggestedTurnRef.current = "";
+      return;
+    }
+    if (board.match !== MatchPhase.Started || !selfPlayer || selfPlayer.hand.length === 0) {
+      return;
+    }
+    const eligibleDrawBid =
+      board.game === GamePhase.Draw &&
+      (board.trump.suit === Suit.Joker || board.trump.suit === Suit.Unknown);
+    const eligiblePlayOrKitty =
+      isMyTurn && (board.game === GamePhase.Play || board.game === GamePhase.Kitty);
+    if (!eligibleDrawBid && !eligiblePlayOrKitty) {
+      setHintReason(null);
+      return;
+    }
+    const turnKey = `${board.game}:${selfPlayer.pid}:${selfPlayer.hand.length}:${playersPlaySignature}:${board.winnerPID}:${board.trump.suit}`;
+    if (autoSuggestedTurnRef.current === turnKey) {
+      return;
+    }
+    autoSuggestedTurnRef.current = turnKey;
+    applyHint();
+  }, [
+    uiOptions.autoSuggestPlay,
+    board.match,
+    board.game,
+    board.trump.suit,
+    board.winnerPID,
+    isMyTurn,
+    selfPlayer,
+    playersPlaySignature,
+    applyHint,
   ]);
 
   // Keyboard shortcut: press Enter on laptop/desktop to submit selected cards
@@ -1263,6 +1295,11 @@ export default function MatchPage() {
               )}
             </div>
             <div className="sj-hud-group" style={{ flexWrap: "nowrap" }}>
+              {hintReason && pickedCards.length > 0 && (
+                <span className="sj-kitty-pill" data-testid="hint-reason-pill">
+                  💡 {tr(`hint_${hintReason}`)}
+                </span>
+              )}
               {pickedCards.length > 0 && !isMobile && (
                 <span className="sj-pill sj-pill-accent">
                   {tr("selected")} ({pickedCards.length}): {pickedCards.map(c => formatCardLabel(c.card(), lang)).join(" ")}
@@ -1373,6 +1410,23 @@ export default function MatchPage() {
                   {tr("matchEndedHome")}
                 </button>
               )}
+
+              {board.match === MatchPhase.Started &&
+                !uiOptions.autoSuggestPlay &&
+                ((board.game === GamePhase.Play && isMyTurn) ||
+                  (board.game === GamePhase.Kitty && isMyTurn)) && (
+                  <button
+                    type="button"
+                    className="sj-action-btn secondary"
+                    data-testid="manual-hint-btn"
+                    onClick={(e) => {
+                      applyHint();
+                      e.currentTarget.blur();
+                    }}
+                  >
+                    💡 {tr("manualHint")}
+                  </button>
+                )}
 
               {pickedCards.length > 0 && (
                 <button type="button" className="sj-action-btn secondary" onClick={clearSelection}>

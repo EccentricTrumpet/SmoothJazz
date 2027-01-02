@@ -127,7 +127,9 @@ export const UIOptionsModal: FC<UIOptionsModalProps> = ({
             checked={options.autoSuggestPlay}
             onChange={(e) => update("autoSuggestPlay", e.target.checked)}
           />
-          {isZh ? "自动推荐出牌 (Auto-Suggest Play)" : "Auto-suggest cards to play"}
+          {isZh
+            ? "自动提示选牌（自动选中推荐牌，直接点出牌）"
+            : "Auto-Hint (auto-select suggested cards — just click Play)"}
         </label>
 
         <button type="button" className="sj-action-btn" style={{ width: "100%", marginTop: 8 }} onClick={onClose}>

@@ -127,31 +127,99 @@ export interface SuggestPlayInput {
   teammateWinning: boolean;
 }
 
+export type HintReasonKey =
+  | "leadAce"
+  | "leadPair"
+  | "leadSafe"
+  | "feedTeammate"
+  | "beatMinimally"
+  | "followLow"
+  | "ruffPoints"
+  | "sloughSafe"
+  | "followPair"
+  | "ruffPair"
+  | "buryKitty"
+  | "bidTrump";
+
+export interface HintResult {
+  cardIds: number[];
+  reasonKey: HintReasonKey;
+}
+
 /**
- * Compute a smart, Shengji-legal card selection (returns card IDs to pick).
+ * Suggest cards to bury in the kitty with a tactical explanation key.
  */
-export function suggestPlayCards(input: SuggestPlayInput): number[] {
+export function suggestKittyWithReason(
+  hand: Card[],
+  trump: TrumpState,
+  kittySize: number
+): HintResult {
+  return {
+    cardIds: suggestKittyCards(hand, trump, kittySize),
+    reasonKey: "buryKitty",
+  };
+}
+
+/**
+ * Suggest level card(s) to bid trump during Draw phase when no trump is declared yet.
+ */
+export function suggestBidWithReason(
+  hand: Card[],
+  trump: TrumpState
+): HintResult | null {
+  if (hand.length === 0) return null;
+  if (trump.suit !== Suit.Joker && trump.suit !== Suit.Unknown) return null;
+
+  const groups = new Map<Suit, Card[]>();
+  const suitTotals = new Map<Suit, number>();
+  for (const c of hand) {
+    if (c.suit !== Suit.Joker && c.suit !== Suit.Unknown) {
+      suitTotals.set(c.suit, (suitTotals.get(c.suit) || 0) + 1);
+      if (c.rank === trump.rank) {
+        const list = groups.get(c.suit) || [];
+        list.push(c);
+        groups.set(c.suit, list);
+      }
+    }
+  }
+  if (groups.size === 0) return null;
+
+  // Prefer pair of level cards, then suit with the most cards in hand
+  const ranked = Array.from(groups.entries()).sort(([sA, cA], [sB, cB]) => {
+    const aPair = cA.length >= 2 ? 1 : 0;
+    const bPair = cB.length >= 2 ? 1 : 0;
+    if (aPair !== bPair) return bPair - aPair;
+    return (suitTotals.get(sB) || 0) - (suitTotals.get(sA) || 0);
+  });
+
+  const [, bestCards] = ranked[0];
+  return {
+    cardIds: bestCards.length >= 2 ? [bestCards[0].id, bestCards[1].id] : [bestCards[0].id],
+    reasonKey: "bidTrump",
+  };
+}
+
+/**
+ * Compute a smart, Shengji-legal card selection along with the tactical reason.
+ */
+export function suggestPlayWithReason(input: SuggestPlayInput): HintResult {
   const { hand, trump, leadCards, winningCards, trickPoints, teammateWinning } = input;
-  if (hand.length === 0) return [];
+  if (hand.length === 0) return { cardIds: [], reasonKey: "leadSafe" };
 
   // 1. LEADING A NEW TRICK
   if (leadCards.length === 0) {
-    // Prefer an off-suit Ace
     const offSuitAces = hand.filter((c) => !isTrumpCard(c, trump) && c.rank === 1);
     if (offSuitAces.length > 0) {
-      return [offSuitAces[0].id];
+      return { cardIds: [offSuitAces[0].id], reasonKey: "leadAce" };
     }
-    // Prefer a strong off-suit pair (excluding point pairs if possible)
     const offSuit = hand.filter((c) => !isTrumpCard(c, trump));
     const offPairs = extractPairs(offSuit, trump);
     if (offPairs.length > 0) {
-      // Pick strongest off-suit pair
       const bestPair = offPairs[offPairs.length - 1];
-      return bestPair.map((c) => c.id);
+      return { cardIds: bestPair.map((c) => c.id), reasonKey: "leadPair" };
     }
-    // Otherwise lead safest non-point card (prefer lowest off-suit, else lowest trump)
     const safe = sortByWeakestNonPoint(hand, trump);
-    return [safe[0].id];
+    return { cardIds: [safe[0].id], reasonKey: "leadSafe" };
   }
 
   // 2. FOLLOWING A LED TRICK
@@ -170,22 +238,30 @@ export function suggestPlayCards(input: SuggestPlayInput): number[] {
   if (leadCount === 1) {
     if (inSuit.length > 0) {
       if (teammateWinning) {
-        return [sortForTeammateFeed(inSuit, trump)[0].id];
+        const pick = sortForTeammateFeed(inSuit, trump)[0];
+        return {
+          cardIds: [pick.id],
+          reasonKey: cardPoints(pick) > 0 ? "feedTeammate" : "followLow",
+        };
       }
       if (!winnerTrumped) {
         const beaters = inSuit
           .filter((c) => cardStrength(c, trump) > winStrength)
           .sort((a, b) => cardStrength(a, trump) - cardStrength(b, trump));
         if (beaters.length > 0) {
-          return [beaters[0].id];
+          return { cardIds: [beaters[0].id], reasonKey: "beatMinimally" };
         }
       }
-      return [sortByWeakestNonPoint(inSuit, trump)[0].id];
+      return { cardIds: [sortByWeakestNonPoint(inSuit, trump)[0].id], reasonKey: "followLow" };
     }
 
     // Void in led suit
     if (teammateWinning) {
-      return [sortForTeammateFeed(hand, trump)[0].id];
+      const pick = sortForTeammateFeed(hand, trump)[0];
+      return {
+        cardIds: [pick.id],
+        reasonKey: cardPoints(pick) > 0 ? "feedTeammate" : "sloughSafe",
+      };
     }
     const trumps = hand
       .filter((c) => isTrumpCard(c, trump))
@@ -195,28 +271,29 @@ export function suggestPlayCards(input: SuggestPlayInput): number[] {
         ? trumps.filter((c) => cardStrength(c, trump) > winStrength)
         : trumps;
       if (winningTrumps.length > 0) {
-        return [winningTrumps[0].id];
+        return { cardIds: [winningTrumps[0].id], reasonKey: "ruffPoints" };
       }
     }
-    return [sortByWeakestNonPoint(hand, trump)[0].id];
+    return { cardIds: [sortByWeakestNonPoint(hand, trump)[0].id], reasonKey: "sloughSafe" };
   }
 
-  // 2b. Multi-card follow (pair / tractor / toss)
+  // 2b. Multi-card follow
   if (inSuit.length >= leadCount) {
     const chosen: Card[] = [];
     const usedIds = new Set<number>();
+    let usedPair = false;
 
-    // Mandatory pair follow when led hand contains pairs
     if (leadPairs.length > 0) {
       const myPairs = extractPairs(inSuit, trump);
       if (!teammateWinning && !winnerTrumped && leadPairs.length === 1 && leadCount === 2) {
         const beatingPair = myPairs.find((p) => cardStrength(p[0], trump) > winStrength);
         if (beatingPair) {
-          return beatingPair.map((c) => c.id);
+          return { cardIds: beatingPair.map((c) => c.id), reasonKey: "beatMinimally" };
         }
       }
       const pairsNeeded = Math.min(leadPairs.length, myPairs.length);
       for (let i = 0; i < pairsNeeded; i++) {
+        usedPair = true;
         for (const c of myPairs[i]) {
           chosen.push(c);
           usedIds.add(c.id);
@@ -233,10 +310,15 @@ export function suggestPlayCards(input: SuggestPlayInput): number[] {
       chosen.push(c);
       usedIds.add(c.id);
     }
-    return chosen.slice(0, leadCount).map((c) => c.id);
+    const finalCards = chosen.slice(0, leadCount);
+    const hasFedPts = teammateWinning && finalCards.some((c) => cardPoints(c) > 0);
+    return {
+      cardIds: finalCards.map((c) => c.id),
+      reasonKey: usedPair ? "followPair" : hasFedPts ? "feedTeammate" : "followLow",
+    };
   }
 
-  // Partial suit follow: must play ALL inSuit cards, then slough rest
+  // Partial suit follow
   if (inSuit.length > 0) {
     const chosen = [...inSuit];
     const usedIds = new Set(chosen.map((c) => c.id));
@@ -248,7 +330,10 @@ export function suggestPlayCards(input: SuggestPlayInput): number[] {
       if (chosen.length >= leadCount) break;
       chosen.push(c);
     }
-    return chosen.slice(0, leadCount).map((c) => c.id);
+    return {
+      cardIds: chosen.slice(0, leadCount).map((c) => c.id),
+      reasonKey: teammateWinning ? "feedTeammate" : "followLow",
+    };
   }
 
   // Completely void on multi-card follow
@@ -261,12 +346,22 @@ export function suggestPlayCards(input: SuggestPlayInput): number[] {
       ? trumpPairs.find((p) => cardStrength(p[0], trump) > winStrength)
       : trumpPairs[0];
     if (winningPair) {
-      return winningPair.map((c) => c.id);
+      return { cardIds: winningPair.map((c) => c.id), reasonKey: "ruffPair" };
     }
   }
 
   const sloughPool = teammateWinning
     ? sortForTeammateFeed(hand, trump)
     : sortByWeakestNonPoint(hand, trump);
-  return sloughPool.slice(0, leadCount).map((c) => c.id);
+  return {
+    cardIds: sloughPool.slice(0, leadCount).map((c) => c.id),
+    reasonKey: teammateWinning ? "feedTeammate" : "sloughSafe",
+  };
+}
+
+/**
+ * Compute a smart, Shengji-legal card selection (returns card IDs to pick).
+ */
+export function suggestPlayCards(input: SuggestPlayInput): number[] {
+  return suggestPlayWithReason(input).cardIds;
 }

@@ -1,7 +1,12 @@
 import { Card } from "../abstractions";
 import { Suit } from "../abstractions/enums";
 import { TrumpState } from "../abstractions/states";
-import { suggestKittyCards, suggestPlayCards } from "./playSuggestion";
+import {
+  suggestBidWithReason,
+  suggestKittyCards,
+  suggestPlayCards,
+  suggestPlayWithReason,
+} from "./playSuggestion";
 
 describe("playSuggestion", () => {
   const trump = new TrumpState(108, 2, Suit.Spade);
@@ -86,5 +91,32 @@ describe("playSuggestion", () => {
     ];
     const ids = suggestKittyCards(hand, trump, 2);
     expect(ids.sort()).toEqual([3, 4]);
+  });
+
+  test("returns tactical reason keys for play and bid suggestions", () => {
+    const res = suggestPlayWithReason({
+      hand: [new Card(1, Suit.Heart, 4), new Card(2, Suit.Heart, 10)],
+      trump,
+      leadCards: [new Card(10, Suit.Heart, 1)],
+      winningCards: [new Card(10, Suit.Heart, 1)],
+      trickPoints: 0,
+      teammateWinning: true,
+    });
+    expect(res.cardIds).toEqual([2]);
+    expect(res.reasonKey).toBe("feedTeammate");
+
+    const noTrump = new TrumpState(108, 2, Suit.Joker);
+    const bid = suggestBidWithReason(
+      [
+        new Card(1, Suit.Club, 2),
+        new Card(2, Suit.Club, 2),
+        new Card(3, Suit.Heart, 2),
+        new Card(4, Suit.Club, 9),
+      ],
+      noTrump
+    );
+    expect(bid).not.toBeNull();
+    expect(bid?.cardIds.sort()).toEqual([1, 2]);
+    expect(bid?.reasonKey).toBe("bidTrump");
   });
 });
