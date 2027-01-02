@@ -24,6 +24,8 @@ test("card counter detects void suits and no-pairs accurately", () => {
   expect(summary.voidSuitsByPlayer[2]).toContain("H");
   expect(summary.voidSuitsByPlayer[1]).not.toContain("H");
   expect(summary.noPairsByPlayer[1]).toContain("H");
-  // Both Kings of Hearts were played so none remain in Hearts
+  // Both Kings of Hearts were played so none remain in Hearts (20 pts played out of 200)
   expect(summary.remainingBySuit.H.find((x) => x.key === "H:13")).toBeUndefined();
+  expect(summary.remainingPointsUnplayed).toBe(180);
+  expect(summary.remainingTrumpsOutside).toBeGreaterThan(0);
 });

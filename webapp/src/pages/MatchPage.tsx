@@ -1047,6 +1047,12 @@ export default function MatchPage() {
     const isMate = isConfirmedTeammate(p);
     const posLabel =
       pos === "across" ? tr("seatAcross") : pos === "left" ? tr("seatLeft") : tr("seatRight");
+    const voidSuits =
+      match.settings.cardCounting.voidSuits && counterSummary
+        ? counterSummary.voidSuitsByPlayer[p.pid] || []
+        : [];
+    const voidSymbol = (s: string) =>
+      s === "TRUMP" ? tr("trumpBadgeChar") : SUIT_SYMBOL[s] || s;
 
     return (
       <div
@@ -1099,6 +1105,15 @@ export default function MatchPage() {
                 : tr("ready")}
             </span>
             <span>🃏{p.hand.length}</span>
+          </div>
+        )}
+        {voidSuits.length > 0 && (
+          <div className="sj-void-row" data-testid={`seat-voids-${p.pid}`} title={tr("voidIn")}>
+            {voidSuits.map(s => (
+              <span key={s} className="sj-void-chip">
+                {voidSymbol(s)}
+              </span>
+            ))}
           </div>
         )}
       </div>
@@ -1173,6 +1188,18 @@ export default function MatchPage() {
                     ? tr("aiHardShort")
                     : tr("aiMediumShort")}
                 </span>
+              )}
+              {cardCountingEnabled && counterSummary && (
+                <button
+                  type="button"
+                  className="sj-pill"
+                  data-testid="hud-trump-points"
+                  onClick={() => setShowCounterModal(true)}
+                  style={{ cursor: "pointer" }}
+                  title={tr("counterTitle")}
+                >
+                  {tr("trumpsLeftShort")}: {counterSummary.remainingTrumpsOutside} · {tr("ptsLeftShort")}: {counterSummary.remainingPointsUnplayed}
+                </button>
               )}
               {board.deck.length > 0 && (
                 <span className="sj-pill">{tr("deck")}: {board.deck.length}</span>
