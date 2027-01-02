@@ -812,13 +812,18 @@ export default function MatchPage() {
       : `${SUIT_SYMBOL[board.trump.suit]}${rankLabel(board.trump.rank || 2)}`;
 
   // Dynamically scale played trick cards from real measured chrome heights so a full 4-player compass (2 rows) NEVER clips or overlaps
+  const desktopSizeScale =
+    uiOptions.cardSize === "xlarge" ? 1.12 : uiOptions.cardSize === "normal" ? 0.9 : 1.0;
+  const estDesktopChrome = Math.round(
+    (viewport.height >= 900 ? 410 : 372) * (desktopSizeScale > 1 ? 1.04 : 1)
+  );
   const trickCardH = isMobile
     ? Math.min(72, Math.max(48, Math.floor((Math.max(120, viewport.height - 448) - 6) / 2) - 26))
     : Math.min(
-        112,
+        Math.round(168 * desktopSizeScale),
         Math.max(
-          56,
-          Math.floor((Math.max(120, viewport.height - 372) - 8) / 2) - 30
+          64,
+          Math.floor((Math.max(140, viewport.height - estDesktopChrome) - 8) / 2) - 28
         )
       );
   const trickCardW = Math.round(trickCardH / 1.4);
@@ -1275,7 +1280,7 @@ export default function MatchPage() {
               lang={lang}
               className="sj-card-img"
               style={{
-                marginLeft: i === 0 ? 0 : -Math.round(trickCardW * 0.54),
+                marginLeft: i === 0 ? 0 : -Math.round(trickCardW * (isMobile ? 0.54 : 0.44)),
               }}
             />
           ))}
@@ -1648,6 +1653,7 @@ export default function MatchPage() {
               dockZoom={uiOptions.dockZoom}
               trumpBadgeChar={tr("trumpBadgeChar")}
               backStyle={uiOptions.cardBack}
+              cardSize={uiOptions.cardSize}
               lang={lang}
             />
           )}

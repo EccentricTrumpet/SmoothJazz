@@ -1,7 +1,7 @@
 import { motion, PanInfo } from "framer-motion";
 import { FC, useRef, useState } from "react";
 import { CardState, TrumpState } from "../abstractions/states";
-import { CardBackStyle, Language } from "../utils/uiOptions";
+import { CardBackStyle, CardSizeMode, Language } from "../utils/uiOptions";
 import { PlayingCard } from "./PlayingCard";
 
 interface ResponsiveHandProps {
@@ -22,6 +22,7 @@ interface ResponsiveHandProps {
   dockZoom?: boolean;
   trumpBadgeChar?: string;
   backStyle?: CardBackStyle;
+  cardSize?: CardSizeMode;
   lang?: Language;
 }
 
@@ -43,6 +44,7 @@ export const ResponsiveHand: FC<ResponsiveHandProps> = ({
   dockZoom = true,
   trumpBadgeChar = "★",
   backStyle = "red",
+  cardSize = "large",
   lang = "en",
 }) => {
   const [hoveredKey, setHoveredKey] = useState<{ row: number; idx: number } | null>(null);
@@ -87,10 +89,19 @@ export const ResponsiveHand: FC<ResponsiveHandProps> = ({
     cardHeight = Math.min(Math.round(widthTarget * 1.4), Math.max(98, maxCardH));
     cardWidth = Math.round(cardHeight / 1.4);
   } else {
-    cardWidth = Math.min(118, Math.max(90, Math.floor(viewportWidth * 0.086)));
-    const heightRatio = rows.length > 1 ? 0.165 : viewportHeight < 700 ? 0.195 : 0.22;
-    const maxCardH = Math.floor(viewportHeight * heightRatio);
-    cardHeight = Math.min(Math.round(cardWidth * 1.4), Math.max(106, maxCardH));
+    const sizeScale = cardSize === "xlarge" ? 1.15 : cardSize === "normal" ? 0.88 : 1.0;
+    const maxW = Math.round(162 * sizeScale);
+    cardWidth = Math.min(maxW, Math.max(96, Math.floor(viewportWidth * 0.098 * sizeScale)));
+    const baseHeightRatio =
+      rows.length > 1
+        ? 0.175
+        : viewportHeight < 700
+          ? 0.205
+          : viewportHeight >= 900
+            ? 0.255
+            : 0.235;
+    const maxCardH = Math.floor(viewportHeight * Math.min(0.29, baseHeightRatio * sizeScale));
+    cardHeight = Math.min(Math.round(cardWidth * 1.4), Math.max(110, maxCardH));
     cardWidth = Math.round(cardHeight / 1.4);
   }
 
@@ -112,9 +123,9 @@ export const ResponsiveHand: FC<ResponsiveHandProps> = ({
   };
 
   const renderRow = (row: CardState[], rowIndex: number) => {
-    const horizontalPadding = isMobile ? 14 : 44;
+    const horizontalPadding = isMobile ? 14 : 28;
     const maxRowWidth = Math.max(240, viewportWidth - horizontalPadding);
-    const maxStep = isMobile ? Math.round(cardWidth * 0.52) : Math.round(cardWidth * 0.48);
+    const maxStep = isMobile ? Math.round(cardWidth * 0.52) : Math.round(cardWidth * 0.58);
     const fitStep =
       row.length > 1
         ? Math.floor((maxRowWidth - cardWidth) / (row.length - 1))

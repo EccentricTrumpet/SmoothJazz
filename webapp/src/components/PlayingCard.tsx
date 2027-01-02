@@ -97,17 +97,17 @@ const SuitSymbol: FC<{
   );
 };
 
-// Clean symmetric pip positions inside x: [44..76], y: [38..130] (clear of jumbo corner indices)
+// Clean symmetric pip positions inside x: [47..73], y: [36..132] (clear of extra-jumbo corner indices)
 const PIP_LAYOUTS: Record<number, { size: number; pts: [number, number, boolean?][] }> = {
   2: {
-    size: 24,
+    size: 22,
     pts: [
       [60, 44, false],
       [60, 124, true],
     ],
   },
   3: {
-    size: 22,
+    size: 20,
     pts: [
       [60, 40, false],
       [60, 84, false],
@@ -115,87 +115,87 @@ const PIP_LAYOUTS: Record<number, { size: number; pts: [number, number, boolean?
     ],
   },
   4: {
-    size: 21,
+    size: 19,
     pts: [
-      [45, 44, false],
-      [75, 44, false],
-      [45, 124, true],
-      [75, 124, true],
+      [48, 44, false],
+      [72, 44, false],
+      [48, 124, true],
+      [72, 124, true],
     ],
   },
   5: {
-    size: 20,
+    size: 18,
     pts: [
-      [45, 42, false],
-      [75, 42, false],
+      [48, 42, false],
+      [72, 42, false],
       [60, 84, false],
-      [45, 126, true],
-      [75, 126, true],
+      [48, 126, true],
+      [72, 126, true],
     ],
   },
   6: {
-    size: 19,
+    size: 17,
     pts: [
-      [45, 40, false],
-      [75, 40, false],
-      [45, 84, false],
-      [75, 84, false],
-      [45, 128, true],
-      [75, 128, true],
+      [48, 40, false],
+      [72, 40, false],
+      [48, 84, false],
+      [72, 84, false],
+      [48, 128, true],
+      [72, 128, true],
     ],
   },
   7: {
-    size: 18,
+    size: 16,
     pts: [
-      [45, 40, false],
-      [75, 40, false],
+      [48, 40, false],
+      [72, 40, false],
       [60, 62, false],
-      [45, 84, false],
-      [75, 84, false],
-      [45, 128, true],
-      [75, 128, true],
+      [48, 84, false],
+      [72, 84, false],
+      [48, 128, true],
+      [72, 128, true],
     ],
   },
   8: {
-    size: 18,
+    size: 16,
     pts: [
-      [45, 40, false],
-      [75, 40, false],
+      [48, 40, false],
+      [72, 40, false],
       [60, 62, false],
-      [45, 84, false],
-      [75, 84, false],
+      [48, 84, false],
+      [72, 84, false],
       [60, 106, true],
-      [45, 128, true],
-      [75, 128, true],
+      [48, 128, true],
+      [72, 128, true],
     ],
   },
   9: {
-    size: 16,
+    size: 15,
     pts: [
-      [44, 38, false],
-      [76, 38, false],
-      [44, 68, false],
-      [76, 68, false],
+      [47, 38, false],
+      [73, 38, false],
+      [47, 68, false],
+      [73, 68, false],
       [60, 84, false],
-      [44, 100, true],
-      [76, 100, true],
-      [44, 130, true],
-      [76, 130, true],
+      [47, 100, true],
+      [73, 100, true],
+      [47, 130, true],
+      [73, 130, true],
     ],
   },
   10: {
-    size: 16,
+    size: 15,
     pts: [
-      [44, 38, false],
-      [76, 38, false],
+      [47, 38, false],
+      [73, 38, false],
       [60, 53, false],
-      [44, 68, false],
-      [76, 68, false],
-      [44, 100, true],
-      [76, 100, true],
+      [47, 68, false],
+      [73, 68, false],
+      [47, 100, true],
+      [73, 100, true],
       [60, 115, true],
-      [44, 130, true],
-      [76, 130, true],
+      [47, 130, true],
+      [73, 130, true],
     ],
   },
 };
@@ -270,37 +270,37 @@ export const PlayingCard: FC<PlayingCardProps> = ({
       <g>
         {isBig ? (
           <path
-            d="M 7 21 L 9 11 L 13 15 L 16 8 L 19 15 L 23 11 L 25 21 Z"
+            d="M 10 23 L 12.5 11 L 16.8 16 L 20.5 7 L 24.2 16 L 28.5 11 L 31 23 Z"
             fill={secondary}
             stroke={primary}
-            strokeWidth="1"
+            strokeWidth="1.1"
           />
         ) : (
           <path
-            d="M 16 8 L 18.6 13.4 L 24.5 14.2 L 20.2 18.4 L 21.2 24.2 L 16 21.4 L 10.8 24.2 L 11.8 18.4 L 7.5 14.2 L 13.4 13.4 Z"
+            d="M 20.5 7 L 23.4 13 L 30 13.9 L 25.2 18.6 L 26.3 25 L 20.5 22 L 14.7 25 L 15.8 18.6 L 11 13.9 L 17.6 13 Z"
             fill={primary}
           />
         )}
         {isZh ? (
           <>
             <text
-              x="16"
-              y="43"
+              x="20.5"
+              y="49"
               textAnchor="middle"
               fill={primary}
               fontFamily={FONT_STACK}
-              fontSize="20"
+              fontSize="24"
               fontWeight="900"
             >
               {isBig ? "大" : "小"}
             </text>
             <text
-              x="16"
-              y="62"
+              x="20.5"
+              y="72"
               textAnchor="middle"
               fill={primary}
               fontFamily={FONT_STACK}
-              fontSize="20"
+              fontSize="24"
               fontWeight="900"
             >
               王
@@ -309,26 +309,26 @@ export const PlayingCard: FC<PlayingCardProps> = ({
         ) : (
           <>
             <text
-              x="16"
-              y="40"
+              x="20.5"
+              y="45"
               textAnchor="middle"
               fill={primary}
               fontFamily={FONT_STACK}
-              fontSize="13.5"
+              fontSize="16"
               fontWeight="900"
-              letterSpacing="-0.5"
+              letterSpacing="-0.6"
             >
               {isBig ? "BIG" : "SM"}
             </text>
             <text
-              x="16"
-              y="55"
+              x="20.5"
+              y="62"
               textAnchor="middle"
               fill={primary}
               fontFamily={FONT_STACK}
-              fontSize="11.5"
+              fontSize="13.5"
               fontWeight="800"
-              letterSpacing="-0.4"
+              letterSpacing="-0.5"
             >
               JKR
             </text>
@@ -357,19 +357,19 @@ export const PlayingCard: FC<PlayingCardProps> = ({
           stroke={isTrump ? "#d97706" : primary}
           strokeWidth="1.6"
         />
-        {/* Top-left jumbo index */}
+        {/* Top-left extra-jumbo index */}
         {renderJokerCorner()}
-        {/* Trump badge cleanly tucked below index inside exposed mobile strip */}
+        {/* Trump badge cleanly tucked below index inside exposed strip */}
         {isTrump && (
           <g>
-            <rect x="4" y="67" width="24" height="19" rx="5" fill="#f59e0b" />
+            <rect x="6" y="78" width="29" height="22" rx="6" fill="#f59e0b" />
             <text
-              x="16"
-              y="81"
+              x="20.5"
+              y="94"
               textAnchor="middle"
               fill="#ffffff"
               fontFamily={FONT_STACK}
-              fontSize="13"
+              fontSize="15"
               fontWeight="900"
             >
               {trumpBadgeChar}
@@ -380,9 +380,9 @@ export const PlayingCard: FC<PlayingCardProps> = ({
         <g transform="rotate(180 60 84)">{renderJokerCorner()}</g>
 
         {/* Centerpiece Joker Medallion */}
-        <rect x="34" y="22" width="52" height="124" rx="8" fill={bgTint} stroke={primary} strokeOpacity="0.35" strokeWidth="1.4" />
+        <rect x="39" y="26" width="42" height="116" rx="8" fill={bgTint} stroke={primary} strokeOpacity="0.35" strokeWidth="1.4" />
         {/* Jester Crown Emblem */}
-        <g transform="translate(60 72)">
+        <g transform="translate(60 72) scale(0.86)">
           <circle cx="0" cy="0" r="22" fill={primary} fillOpacity="0.1" />
           <path
             d="M -18 10 L -15 -10 L -5 -1 L 0 -17 L 5 -1 L 15 -10 L 18 10 Z"
@@ -394,14 +394,14 @@ export const PlayingCard: FC<PlayingCardProps> = ({
           <circle cx="15" cy="-12" r="3" fill={secondary} />
         </g>
         {/* Bottom Ribbon */}
-        <rect x="38" y="104" width="44" height="24" rx="6" fill={primary} />
+        <rect x="41" y="104" width="38" height="24" rx="6" fill={primary} />
         <text
           x="60"
           y="121"
           textAnchor="middle"
           fill="#ffffff"
           fontFamily={FONT_STACK}
-          fontSize={isZh ? "15" : "11"}
+          fontSize={isZh ? "14" : "10"}
           fontWeight="900"
         >
           {isZh ? (isBig ? "大王" : "小王") : isBig ? "BIG" : "SMALL"}
@@ -422,18 +422,18 @@ export const PlayingCard: FC<PlayingCardProps> = ({
   const renderCornerIndex = () => (
     <g>
       <text
-        x="16"
-        y={isTen ? "29" : "30"}
+        x={isTen ? "18" : "20.5"}
+        y={isTen ? "34" : "36"}
         textAnchor="middle"
         fill={color}
         fontFamily={FONT_STACK}
-        fontSize={isTen ? "22" : "28"}
+        fontSize={isTen ? "27" : "36"}
         fontWeight="900"
-        letterSpacing={isTen ? "-1.8" : "-0.4"}
+        letterSpacing={isTen ? "-2.6" : "-0.5"}
       >
         {rankText}
       </text>
-      <SuitSymbol suit={suit} cx={16} cy={49} size={21} color={color} />
+      <SuitSymbol suit={suit} cx={isTen ? 18 : 20.5} cy={59} size={25} color={color} />
     </g>
   );
 
@@ -459,20 +459,20 @@ export const PlayingCard: FC<PlayingCardProps> = ({
         strokeWidth="1.5"
       />
 
-      {/* Top-left Jumbo Corner Index (engineered to fit 100% inside mobile exposed strip!) */}
+      {/* Top-left Extra-Jumbo Corner Index (fits cleanly inside mobile & desktop exposed strips) */}
       {renderCornerIndex()}
 
       {/* Trump indicator tucked cleanly right beneath top-left suit icon */}
       {isTrump && (
         <g>
-          <rect x="4" y="64" width="24" height="19" rx="5" fill="#f59e0b" />
+          <rect x="6" y="76" width="29" height="22" rx="6" fill="#f59e0b" />
           <text
-            x="16"
-            y="78"
+            x="20.5"
+            y="92"
             textAnchor="middle"
             fill="#ffffff"
             fontFamily={FONT_STACK}
-            fontSize="13"
+            fontSize="15"
             fontWeight="900"
           >
             {trumpBadgeChar}
@@ -486,23 +486,23 @@ export const PlayingCard: FC<PlayingCardProps> = ({
       {/* Center Artwork */}
       {isAce && (
         <g>
-          <circle cx="60" cy="84" r="32" fill={tint} stroke={color} strokeOpacity="0.22" strokeWidth="1.5" />
-          <SuitSymbol suit={suit} cx={60} cy={84} size={46} color={color} />
+          <circle cx="60" cy="84" r="26" fill={tint} stroke={color} strokeOpacity="0.22" strokeWidth="1.5" />
+          <SuitSymbol suit={suit} cx={60} cy={84} size={38} color={color} />
         </g>
       )}
 
       {isCourt && (
         <g>
-          <rect x="34" y="24" width="52" height="120" rx="8" fill={tint} stroke={color} strokeOpacity="0.32" strokeWidth="1.4" />
+          <rect x="39" y="26" width="42" height="116" rx="8" fill={tint} stroke={color} strokeOpacity="0.32" strokeWidth="1.4" />
           {/* Royal emblem for K / Q / J */}
           {rank === 13 && (
-            <g transform="translate(60 50)">
+            <g transform="translate(60 52) scale(0.88)">
               <path d="M -16 8 L -14 -8 L -6 0 L 0 -12 L 6 0 L 14 -8 L 16 8 Z" fill="#f59e0b" stroke={color} strokeWidth="1.2" />
               <rect x="-16" y="8" width="32" height="4.5" rx="2" fill={color} />
             </g>
           )}
           {rank === 12 && (
-            <g transform="translate(60 50)">
+            <g transform="translate(60 52) scale(0.88)">
               <path d="M -15 8 L -12 -5 L -5 1 L 0 -11 L 5 1 L 12 -5 L 15 8 Z" fill={color} fillOpacity="0.88" />
               <circle cx="0" cy="-12" r="2.8" fill="#f59e0b" />
               <circle cx="-12" cy="-7" r="2.2" fill="#f59e0b" />
@@ -511,17 +511,17 @@ export const PlayingCard: FC<PlayingCardProps> = ({
             </g>
           )}
           {rank === 11 && (
-            <g transform="translate(60 50)">
+            <g transform="translate(60 52) scale(0.88)">
               <path d="M -13 -9 L 13 -9 L 13 1 C 13 8 6 12 0 14 C -6 12 -13 8 -13 1 Z" fill={color} fillOpacity="0.18" stroke={color} strokeWidth="1.8" />
               <path d="M 0 -5 L 4 2 L 0 9 L -4 2 Z" fill="#f59e0b" />
             </g>
           )}
           {/* Bold Center Suit */}
-          <SuitSymbol suit={suit} cx={60} cy={92} size={34} color={color} />
+          <SuitSymbol suit={suit} cx={60} cy={92} size={30} color={color} />
           {/* Bottom court badge */}
           <text
             x="60"
-            y="134"
+            y="132"
             textAnchor="middle"
             fill={color}
             fillOpacity="0.7"
