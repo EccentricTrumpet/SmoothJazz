@@ -62,6 +62,21 @@ function formatCardLabel(card: Card, lang: string): string {
   return `${SUIT_SYMBOL[card.suit] || card.suit}${rankLabel(card.rank)}`;
 }
 
+const QUICK_EMOJIS = ["👏", "👍", "😂", "🔥", "😱", "🎉"];
+const CHAT_PRESET_KEYS = [
+  "chatHurry",
+  "chatNicePlay",
+  "chatThanksPoints",
+  "chatTeamwork",
+  "chatOops",
+] as const;
+
+interface ChatBubble {
+  id: number;
+  text: string;
+  preset: string;
+}
+
 interface CompletedTrickSlot {
   pid: number;
   name: string;
@@ -129,6 +144,10 @@ export default function MatchPage() {
   const [showCounterModal, setShowCounterModal] = useState(false);
   const [showLastTrickModal, setShowLastTrickModal] = useState(false);
   const [showHelpModal, setShowHelpModal] = useState(false);
+  const [showChatPopover, setShowChatPopover] = useState(false);
+  const [chatInput, setChatInput] = useState("");
+  const [chatBubbles, setChatBubbles] = useState<Record<number, ChatBubble>>({});
+  const chatTimersRef = useRef<Record<number, number>>({});
   const [lastCompletedTrick, setLastCompletedTrick] = useState<CompletedTrickSlot[]>([]);
   const [trickHistory, setTrickHistory] = useState<TrickRecord[]>([]);
   const [dragPlayActive, setDragPlayActive] = useState(false);
@@ -593,11 +612,36 @@ export default function MatchPage() {
       }));
     });
 
+    socket.on("chat", (obj) => {
+      const senderPid = Number(obj.playerId ?? -1);
+      if (senderPid < 0) return;
+      const bubbleId = Date.now() + Math.random();
+      const preset = String(obj.preset || "");
+      const text = String(obj.text || "");
+      if (!preset && !text) return;
+      setChatBubbles(prev => ({
+        ...prev,
+        [senderPid]: { id: bubbleId, preset, text },
+      }));
+      playGameSound("card");
+      if (chatTimersRef.current[senderPid]) {
+        window.clearTimeout(chatTimersRef.current[senderPid]);
+      }
+      chatTimersRef.current[senderPid] = window.setTimeout(() => {
+        setChatBubbles(prev => {
+          if (prev[senderPid]?.id !== bubbleId) return prev;
+          const next = { ...prev };
+          delete next[senderPid];
+          return next;
+        });
+      }, 4000);
+    });
+
     socket.emit("join", new JoinEvent(Number(matchId), name));
 
     return () => {
       queueGeneration += 1;
-      ["timer", "sync", "end", "play", "chao_di", "kitty", "bid", "draw", "match", "start", "join", "leave", "error"]
+      ["chat", "timer", "sync", "end", "play", "chao_di", "kitty", "bid", "draw", "match", "start", "join", "leave", "error"]
         .forEach(ev => socket.off(ev));
     };
   }, [socket, name, matchId, match, navigate]);
@@ -977,6 +1021,24 @@ export default function MatchPage() {
     );
   }
 
+  const sendQuickChat = (preset = "", text = "") => {
+    if (!socket || !selfPlayer) return;
+    const trimmed = text.trim();
+    if (!preset && !trimmed) return;
+    socket.emit("chat", {
+      matchId,
+      playerId: selfPlayer.pid,
+      senderName: selfPlayer.name,
+      preset,
+      text: trimmed,
+    });
+    setChatInput("");
+    setShowChatPopover(false);
+  };
+
+  const renderBubbleText = (bubble: ChatBubble) =>
+    bubble.preset ? tr(bubble.preset) : bubble.text;
+
   const renderSeatBadge = (p: PlayerState, pos: "across" | "left" | "right") => {
     const isDef = board.defenders.includes(p.pid);
     const isKitty = board.kittyPID === p.pid;
@@ -992,6 +1054,11 @@ export default function MatchPage() {
         data-testid={`seat-${pos}-${p.pid}`}
         className={`sj-seat-badge ${isMate ? "teammate" : ""} ${isActive ? "active" : ""} ${isWin ? "winner" : ""}`}
       >
+        {chatBubbles[p.pid] && (
+          <div className={`sj-chat-bubble pos-${pos}`} data-testid={`chat-bubble-${p.pid}`}>
+            {renderBubbleText(chatBubbles[p.pid])}
+          </div>
+        )}
         <div className="sj-seat-row">
           <span className="sj-seat-pos">{posLabel}</span>
           <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
@@ -1175,6 +1242,16 @@ export default function MatchPage() {
           )}
           <button
             type="button"
+            className={`sj-icon-btn ${showChatPopover ? "active" : ""}`}
+            data-testid="chat-toggle"
+            aria-label={tr("quickChat")}
+            onClick={() => setShowChatPopover(prev => !prev)}
+            title={tr("quickChat")}
+          >
+            💬
+          </button>
+          <button
+            type="button"
             className="sj-icon-btn"
             data-testid="sound-toggle"
             aria-label={tr("soundEffects")}
@@ -1336,7 +1413,12 @@ export default function MatchPage() {
 
       {/* Player Hand & Bottom Controls */}
       {selfPlayer && (
-        <section className="sj-hand-shell">
+        <section className="sj-hand-shell" style={{ position: "relative" }}>
+          {chatBubbles[selfPlayer.pid] && (
+            <div className="sj-chat-bubble pos-self" data-testid={`chat-bubble-${selfPlayer.pid}`}>
+              {renderBubbleText(chatBubbles[selfPlayer.pid])}
+            </div>
+          )}
           <div className="sj-self-bar">
             <div className="sj-hud-group" style={{ flexWrap: "nowrap", overflow: "hidden" }}>
               <strong style={{ whiteSpace: "nowrap" }}>
@@ -1508,6 +1590,61 @@ export default function MatchPage() {
             </div>
           )}
         </section>
+      )}
+
+      {/* Quick Chat & Emoji Popover */}
+      {showChatPopover && (
+        <div className="sj-chat-popover" data-testid="chat-popover">
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <strong style={{ fontSize: "0.86rem" }}>💬 {tr("quickChat")}</strong>
+            <button type="button" className="sj-icon-btn" onClick={() => setShowChatPopover(false)}>✕</button>
+          </div>
+          <div className="sj-chat-emoji-row">
+            {QUICK_EMOJIS.map(em => (
+              <button
+                key={em}
+                type="button"
+                className="sj-chat-emoji-btn"
+                data-testid={`chat-emoji-${em}`}
+                onClick={() => sendQuickChat("", em)}
+              >
+                {em}
+              </button>
+            ))}
+          </div>
+          <div className="sj-chat-presets">
+            {CHAT_PRESET_KEYS.map(key => (
+              <button
+                key={key}
+                type="button"
+                className="sj-chat-preset-btn"
+                data-testid={`chat-preset-${key}`}
+                onClick={() => sendQuickChat(key, "")}
+              >
+                {tr(key)}
+              </button>
+            ))}
+          </div>
+          <form
+            style={{ display: "flex", gap: 6, margin: 0 }}
+            onSubmit={(e) => {
+              e.preventDefault();
+              sendQuickChat("", chatInput);
+            }}
+          >
+            <input
+              type="text"
+              value={chatInput}
+              maxLength={60}
+              placeholder={tr("chatPlaceholder")}
+              onChange={(e) => setChatInput(e.target.value)}
+              style={{ margin: 0, padding: "5px 8px", fontSize: "0.82rem", height: "auto" }}
+            />
+            <button type="submit" className="sj-icon-btn active" style={{ padding: "5px 10px" }}>
+              {tr("sendBtn")}
+            </button>
+          </form>
+        </div>
       )}
 
       {/* End-of-Round Score & Kitty Reveal Summary Modal */}

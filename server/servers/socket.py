@@ -14,6 +14,33 @@ from flask_socketio import Namespace, SocketIO, emit, join_room
 from services.match import MatchService
 
 
+def sanitize_chat_payload(payload: object) -> dict | None:
+    """Validate and sanitize an incoming quick-chat / emoji message."""
+    if not isinstance(payload, dict):
+        return None
+    try:
+        match_id = int(payload.get("matchId", -1))
+        pid = int(payload.get("playerId", -1))
+    except (TypeError, ValueError):
+        return None
+    if match_id < 0 or pid < 0:
+        return None
+
+    sender = str(payload.get("senderName", "")).strip()[:24]
+    preset = str(payload.get("preset", "")).strip()[:32]
+    text = str(payload.get("text", "")).strip()[:60]
+    if not preset and not text:
+        return None
+
+    return {
+        "matchId": match_id,
+        "playerId": pid,
+        "senderName": sender,
+        "preset": preset,
+        "text": text,
+    }
+
+
 class MatchNamespace(Namespace):
     def __init__(self, namespace: str, service: MatchService) -> None:
         super(MatchNamespace, self).__init__(namespace)
@@ -101,6 +128,13 @@ class MatchNamespace(Namespace):
         with metrics.measure("ws.add_ai"):
             name = payload.get("name") if isinstance(payload, dict) else None
             self.__update(self.__service.add_ai(Event(request.sid, payload), name=name))
+
+    def on_chat(self, payload) -> None:
+        """event listener for real-time in-game quick chat and emojis"""
+        clean = sanitize_chat_payload(payload)
+        if clean is None:
+            return
+        emit("chat", clean, to=clean["matchId"], include_self=True)
 
 
 def _emit_room(socketio: SocketIO, namespace: str, room: Room | None) -> None:

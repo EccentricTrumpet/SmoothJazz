@@ -334,6 +334,7 @@ html, body, #root {
 }
 
 .sj-seat-badge {
+  position: relative;
   width: 100%;
   max-width: 196px;
   min-width: 112px;
@@ -346,6 +347,79 @@ html, body, #root {
   border: 2px solid var(--sj-panel-border);
   font-size: 0.78rem;
   transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+/* Floating Quick-Chat Speech Bubbles */
+.sj-chat-bubble {
+  position: absolute;
+  z-index: 45;
+  padding: 5px 10px;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.96);
+  color: #f8fafc;
+  border: 1.5px solid var(--sj-accent);
+  font-size: 0.8rem;
+  font-weight: 700;
+  white-space: nowrap;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+}
+
+.sj-chat-bubble.pos-across { top: calc(100% + 5px); left: 50%; transform: translateX(-50%); }
+.sj-chat-bubble.pos-left { top: -36px; left: 0; }
+.sj-chat-bubble.pos-right { top: -36px; right: 0; }
+.sj-chat-bubble.pos-self { bottom: calc(100% + 6px); left: 16px; }
+
+.sj-chat-popover {
+  position: fixed;
+  top: 52px;
+  right: 12px;
+  z-index: 160;
+  width: min(300px, 92vw);
+  background: var(--sj-panel-bg);
+  border: 1.5px solid var(--sj-panel-border);
+  border-radius: 14px;
+  padding: 12px;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sj-chat-emoji-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.sj-chat-emoji-btn {
+  flex: 1 1 0;
+  padding: 6px 0 !important;
+  font-size: 1.15rem !important;
+  border-radius: 9px !important;
+  background: rgba(255, 255, 255, 0.1) !important;
+  border: 1px solid var(--sj-panel-border) !important;
+}
+
+.sj-chat-presets {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.sj-chat-preset-btn {
+  text-align: left;
+  padding: 6px 10px !important;
+  font-size: 0.82rem !important;
+  font-weight: 600 !important;
+  border-radius: 8px !important;
+  background: rgba(255, 255, 255, 0.09) !important;
+  border: 1px solid var(--sj-panel-border) !important;
+  color: var(--sj-text) !important;
+  width: 100% !important;
 }
 
 .sj-seat-badge.teammate {
