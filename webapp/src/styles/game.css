@@ -336,17 +336,23 @@ html, body, #root {
 .sj-seat-badge {
   position: relative;
   width: 100%;
-  max-width: 196px;
-  min-width: 112px;
+  max-width: 248px;
+  min-width: 168px;
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 2px;
   padding: 5px 9px;
   border-radius: 11px;
   background: var(--sj-panel-bg);
   border: 2px solid var(--sj-panel-border);
   font-size: 0.78rem;
   transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+.sj-seat-across-row .sj-seat-badge {
+  width: auto;
+  min-width: 196px;
+  max-width: min(320px, 92vw);
 }
 
 /* Floating Quick-Chat Speech Bubbles */
@@ -869,9 +875,13 @@ html, body, #root {
   }
   .sj-seat-badge {
     min-width: 108px;
-    max-width: 184px;
+    max-width: 220px;
     padding: 4px 7px;
     font-size: 0.72rem;
+  }
+  .sj-seat-across-row .sj-seat-badge {
+    min-width: 180px;
+    max-width: 94vw;
   }
   .sj-seat-pos, .sj-teammate-pill, .sj-kitty-pill {
     font-size: 0.62rem;
