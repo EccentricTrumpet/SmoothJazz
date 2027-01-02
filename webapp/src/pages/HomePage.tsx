@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { UIOptionsModal } from "../components";
+import { StatsModal, UIOptionsModal } from "../components";
 import { getBasePath } from "../utils/basePath";
 import { useUIOptions } from "../utils/UIOptionsContext";
 
@@ -8,6 +8,7 @@ export default function HomePage() {
   const base = getBasePath();
   const { options, setOptions, toggleLanguage, lang, tr } = useUIOptions();
   const [showOptions, setShowOptions] = useState(false);
+  const [showStats, setShowStats] = useState(false);
 
   return (
     <div className="sj-page">
@@ -58,11 +59,21 @@ export default function HomePage() {
         <button
           type="button"
           className="secondary outline"
+          data-testid="home-stats-btn"
+          onClick={() => setShowStats(true)}
+        >
+          📊 {tr("statsBtn")}
+        </button>
+        <button
+          type="button"
+          className="secondary outline"
           onClick={() => setShowOptions(true)}
         >
           ⚙ {tr("options")}
         </button>
       </div>
+
+      {showStats && <StatsModal onClose={() => setShowStats(false)} />}
 
       {showOptions && (
         <UIOptionsModal

@@ -12,5 +12,6 @@ export * from './LogsZone';
 export * from './PlayerZone';
 export * from './PlayingCard';
 export * from './ResponsiveHand';
+export * from './StatsModal';
 export * from './TrumpZone';
 export * from './UIOptionsModal';

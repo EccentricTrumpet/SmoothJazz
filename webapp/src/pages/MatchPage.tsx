@@ -9,7 +9,7 @@ import { BoardState, CardState, ErrorState, PlayerState, TrumpState } from "../a
 import {
   CardsUpdate, EndUpdate, ErrorUpdate, MatchUpdate, PlayerUpdate, StartUpdate, TeamUpdate
 } from "../abstractions/updates";
-import { CardCounterModal, Error, PlayingCard, ResponsiveHand, UIOptionsModal } from "../components";
+import { CardCounterModal, Error, PlayingCard, ResponsiveHand, StatsModal, UIOptionsModal } from "../components";
 import { STATUS_CODES } from "../Constants";
 import {
   computeCardCounter,
@@ -25,6 +25,7 @@ import {
   suggestPlayWithReason,
 } from "../utils/playSuggestion";
 import { playGameSound } from "../utils/sound";
+import { OpponentMode, recordRoundResult } from "../utils/matchStats";
 import { getBasePath, socketConfig } from "../utils/basePath";
 import {
   getAnimationDuration,
@@ -144,6 +145,7 @@ export default function MatchPage() {
   const [showCounterModal, setShowCounterModal] = useState(false);
   const [showLastTrickModal, setShowLastTrickModal] = useState(false);
   const [showHelpModal, setShowHelpModal] = useState(false);
+  const [showStatsModal, setShowStatsModal] = useState(false);
   const [showChatPopover, setShowChatPopover] = useState(false);
   const [chatInput, setChatInput] = useState("");
   const [chatBubbles, setChatBubbles] = useState<Record<number, ChatBubble>>({});
@@ -519,6 +521,31 @@ export default function MatchPage() {
           setPlayers(prevPlayers => {
             const holderName =
               prevPlayers.find(p => p.pid === update.kitty.pid)?.name || "";
+            const me = prevPlayers.find(p => p.pid === thisPID);
+            if (me) {
+              const myIsDef = prev.defenders.includes(me.pid);
+              const myWon = myIsDef ? defendersWon : !defendersWon;
+              const decks = Math.max(2, Math.floor((match.settings.seats + 1) / 2));
+              const goal = 2 * (match.settings.pointsThreshold || 20) * decks;
+              const mode: OpponentMode =
+                match.settings.aiCount > 0 ? match.settings.aiDifficulty : "multiplayer";
+              const trumpStr =
+                prev.trump.suit === Suit.Joker || prev.trump.suit === Suit.Unknown
+                  ? `NT(${rankLabel(prev.trump.rank || 2)})`
+                  : `${SUIT_SYMBOL[prev.trump.suit]}${rankLabel(prev.trump.rank || 2)}`;
+              recordRoundResult({
+                matchId,
+                mode,
+                role: myIsDef ? "defender" : "attacker",
+                won: myWon,
+                score: finalScore,
+                goal,
+                kittyBonus: Math.max(0, finalScore - baseScore),
+                trumpLabel: trumpStr,
+                levelBefore: me.level,
+                levelAfter: update.levels.get(me.pid) ?? me.level,
+              });
+            }
             setRoundSummary({
               defendersWon,
               baseScore,
@@ -999,6 +1026,7 @@ export default function MatchPage() {
         if (showCounterModal) { setShowCounterModal(false); return; }
         if (showLastTrickModal) { setShowLastTrickModal(false); return; }
         if (showHelpModal) { setShowHelpModal(false); return; }
+        if (showStatsModal) { setShowStatsModal(false); return; }
         setKbFocusedCardId(null);
         clearSelection();
         return;
@@ -1011,7 +1039,8 @@ export default function MatchPage() {
         showOptionsModal ||
         showCounterModal ||
         showLastTrickModal ||
-        showHelpModal
+        showHelpModal ||
+        showStatsModal
       ) {
         return;
       }
@@ -1108,6 +1137,7 @@ export default function MatchPage() {
     showCounterModal,
     showLastTrickModal,
     showHelpModal,
+    showStatsModal,
   ]);
 
   if (!socket) {
@@ -1295,7 +1325,7 @@ export default function MatchPage() {
                   style={{ cursor: "pointer" }}
                   title={tr("counterTitle")}
                 >
-                  {tr("trumpsLeftShort")}: {counterSummary.remainingTrumpsOutside} · {tr("ptsLeftShort")}: {counterSummary.remainingPointsUnplayed}
+                  🧮 {tr("trumpsLeftShort")}:{counterSummary.remainingTrumpsOutside} · {tr("ptsLeftShort")}:{counterSummary.remainingPointsUnplayed}
                 </button>
               )}
               {board.deck.length > 0 && (
@@ -1337,7 +1367,7 @@ export default function MatchPage() {
               {tr("logs")}
             </button>
           )}
-          {cardCountingEnabled && board.match >= MatchPhase.Started && (
+          {cardCountingEnabled && board.match >= MatchPhase.Started && !counterSummary && (
             <button type="button" className="sj-icon-btn" onClick={() => setShowCounterModal(true)}>
               🧮 {!isMobile ? tr("counter") : ""}
             </button>
@@ -1385,6 +1415,18 @@ export default function MatchPage() {
           >
             {uiOptions.soundEnabled ? "🔊" : "🔇"}
           </button>
+          {!isMobile && (
+            <button
+              type="button"
+              className="sj-icon-btn"
+              data-testid="match-stats-btn"
+              aria-label={tr("statsBtn")}
+              onClick={() => setShowStatsModal(true)}
+              title={tr("statsTitle")}
+            >
+              📊
+            </button>
+          )}
           <button type="button" className="sj-icon-btn" onClick={() => setShowOptionsModal(true)} aria-label={tr("options")}>
             ⚙
           </button>
@@ -1985,6 +2027,8 @@ export default function MatchPage() {
           </div>
         </div>
       )}
+
+      {showStatsModal && <StatsModal onClose={() => setShowStatsModal(false)} />}
 
       {showOptionsModal && (
         <UIOptionsModal
